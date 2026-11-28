@@ -1,0 +1,413 @@
+import React, { useRef, useState } from 'react';
+import { AlertTriangle, Download, RotateCcw, Upload, Volume2, VolumeX, X } from 'lucide-react';
+import { AppBackupPayload, AppSettings, ThemeId } from '../types/rpg';
+import { THEME_OPTIONS } from '../utils/progression';
+import { validateBackupPayload } from '../db/indexedDb';
+import { PWAInstallButton } from '../components/PWAInstallButton';
+
+interface SettingsViewProps {
+  isOpen: boolean;
+  settings: AppSettings;
+  onClose: () => void;
+  onUpdateSettings: (patch: Partial<AppSettings>) => void;
+  onExportJson: () => Promise<void>;
+  onConfirmImportPayload: (payload: AppBackupPayload) => Promise<void>;
+  onResetSection: (section: 'missions' | 'habits' | 'goals' | 'stats') => Promise<void>;
+  onResetAll: () => Promise<void>;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({
+  isOpen,
+  settings,
+  onClose,
+  onUpdateSettings,
+  onExportJson,
+  onConfirmImportPayload,
+  onResetSection,
+  onResetAll,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [statusMsg, setStatusMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [pendingImport, setPendingImport] = useState<AppBackupPayload | null>(null);
+  const [pendingReset, setPendingReset] = useState<
+    'missions' | 'habits' | 'goals' | 'stats' | 'all' | null
+  >(null);
+  const [resetInput, setResetInput] = useState('');
+
+  if (!isOpen) return null;
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed: unknown = JSON.parse(text);
+      if (!validateBackupPayload(parsed)) {
+        setStatusMsg({ type: 'err', text: 'Invalid NXT LVL backup file.' });
+        return;
+      }
+      setPendingImport(parsed);
+      setStatusMsg(null);
+    } catch {
+      setStatusMsg({ type: 'err', text: 'Could not read JSON file.' });
+    }
+  };
+
+  const confirmImport = async () => {
+    if (!pendingImport) return;
+    await onConfirmImportPayload(pendingImport);
+    setPendingImport(null);
+    setStatusMsg({ type: 'ok', text: 'Backup restored successfully.' });
+  };
+
+  const executeReset = async () => {
+    if (!pendingReset) return;
+    if (pendingReset === 'all') {
+      if (resetInput.trim().toUpperCase() !== 'RESET') return;
+      await onResetAll();
+      setPendingReset(null);
+      setResetInput('');
+      onClose();
+      return;
+    }
+    await onResetSection(pendingReset);
+    setStatusMsg({ type: 'ok', text: `Reset ${pendingReset} completed.` });
+    setPendingReset(null);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4">
+      <div className="rpg-panel w-full sm:max-w-xl max-h-[90dvh] flex flex-col">
+        <div className="flex items-center justify-between px-4 py-3 border-b-2 border-[var(--rpg-ink)] bg-[var(--rpg-surface)] shrink-0">
+          <h2 className="font-display text-lg font-extrabold text-[var(--rpg-accent-hi)]">
+            Settings &amp; Save Data
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]"
+            aria-label="Close settings"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto overscroll-contain p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-4 space-y-5">
+          {statusMsg && (
+            <div
+              className={`rpg-panel-inner px-3 py-2 text-xs font-medium ${
+                statusMsg.type === 'ok'
+                  ? 'border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)]'
+                  : 'border-[var(--rpg-danger)] text-[var(--rpg-danger)]'
+              }`}
+            >
+              {statusMsg.text}
+            </div>
+          )}
+
+          {/* Colour Themes */}
+          <section className="space-y-2.5">
+            <h3 className="font-display text-sm font-bold text-[var(--rpg-text)]">
+              Colour Theme
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {THEME_OPTIONS.map((t) => {
+                const active = settings.theme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => onUpdateSettings({ theme: t.id as ThemeId })}
+                    className={`p-3 text-left border-2 transition-colors ${
+                      active
+                        ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                        : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] hover:border-[var(--rpg-border-hi)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-sm text-[var(--rpg-text)]">
+                        {t.name}
+                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {t.swatches.map((hex, idx) => (
+                          <span
+                            key={idx}
+                            className="w-3.5 h-3.5 border border-[var(--rpg-ink)]"
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                    <p className="mt-1 text-[11px] text-[var(--rpg-muted)]">{t.description}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Audio & Preferences */}
+          <section className="space-y-3 pt-3 border-t-2 border-[var(--rpg-border)]">
+            <h3 className="font-display text-sm font-bold text-[var(--rpg-text)]">
+              Sound &amp; Preferences
+            </h3>
+
+            <div className="rpg-panel-inner p-3 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  {settings.soundEnabled ? (
+                    <Volume2 className="w-4 h-4 text-[var(--rpg-accent-hi)]" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-[var(--rpg-muted)]" />
+                  )}
+                  <span className="text-sm font-medium text-[var(--rpg-text)]">
+                    Retro 8-bit Sounds
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+                  className={`min-h-[38px] px-3 text-xs font-pixel border-2 ${
+                    settings.soundEnabled
+                      ? 'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e] shadow-[2px_2px_0_var(--rpg-ink)]'
+                      : 'bg-[var(--rpg-surface)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                  }`}
+                >
+                  {settings.soundEnabled ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              {settings.soundEnabled && (
+                <div className="flex items-center gap-3">
+                  <span className="text-xs text-[var(--rpg-muted)] w-16">Volume</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={settings.soundVolume}
+                    onChange={(e) => onUpdateSettings({ soundVolume: Number(e.target.value) })}
+                    className="flex-1 accent-[var(--rpg-accent)]"
+                  />
+                  <span className="font-mono-num text-xs text-[var(--rpg-text)] w-10 text-right">
+                    {settings.soundVolume}%
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="rpg-panel-inner p-3 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-[var(--rpg-text)]">Daily XP Target</p>
+                <p className="text-[11px] text-[var(--rpg-muted)]">Used for Home daily summary</p>
+              </div>
+              <input
+                type="number"
+                min={25}
+                max={1000}
+                step={25}
+                value={settings.dailyXpTarget}
+                onChange={(e) =>
+                  onUpdateSettings({
+                    dailyXpTarget: Math.max(25, Math.min(1000, Number(e.target.value) || 100)),
+                  })
+                }
+                className="w-24 min-h-[42px] bg-[var(--rpg-bg)] border-2 border-[var(--rpg-border)] px-2.5 font-mono-num text-base sm:text-sm text-[var(--rpg-text)]"
+              />
+            </div>
+
+            <div className="rpg-panel-inner p-3 flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium text-[var(--rpg-text)]">Suggest Attributes</p>
+                <p className="text-[11px] text-[var(--rpg-muted)]">
+                  Auto-suggest attribute while typing quest names
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateSettings({ suggestAttributes: !settings.suggestAttributes })
+                }
+                className={`min-h-[38px] px-3 text-xs font-pixel border-2 ${
+                  settings.suggestAttributes
+                    ? 'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e] shadow-[2px_2px_0_var(--rpg-ink)]'
+                    : 'bg-[var(--rpg-surface)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                }`}
+              >
+                {settings.suggestAttributes ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </section>
+
+          {/* App & Data Export / Import */}
+          <section className="space-y-3 pt-3 border-t-2 border-[var(--rpg-border)]">
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-sm font-bold text-[var(--rpg-text)]">
+                Offline Data &amp; Backup
+              </h3>
+              <PWAInstallButton compact />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={async () => {
+                  await onExportJson();
+                  setStatusMsg({ type: 'ok', text: 'JSON backup downloaded.' });
+                }}
+                className="rpg-btn w-full"
+              >
+                <Download className="w-4 h-4 text-[var(--rpg-gold)]" />
+                <span>Export Data</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="rpg-btn w-full"
+              >
+                <Upload className="w-4 h-4 text-[var(--rpg-accent-hi)]" />
+                <span>Import Data</span>
+              </button>
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => void handleFileChange(e)}
+              className="hidden"
+            />
+
+            {pendingImport && (
+              <div className="rpg-panel-inner border-[var(--rpg-gold)] p-3 space-y-2.5">
+                <p className="font-display text-sm font-bold text-[var(--rpg-gold-hi)]">
+                  Confirm Backup Restore
+                </p>
+                <p className="text-xs text-[var(--rpg-muted)]">
+                  Character: <strong className="text-[var(--rpg-text)]">{pendingImport.profile.name}</strong> ·{' '}
+                  {pendingImport.missions.length} missions · {pendingImport.habits.length} habits ·{' '}
+                  {(pendingImport.goals || []).length} goals. Importing will replace current data.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingImport(null)}
+                    className="rpg-btn flex-1"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void confirmImport()}
+                    className="rpg-btn rpg-btn-gold flex-1"
+                  >
+                    Replace &amp; Restore
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {/* Reset Section */}
+          <section className="space-y-3 pt-3 border-t-2 border-[var(--rpg-border)]">
+            <h3 className="font-display text-sm font-bold text-[var(--rpg-danger)]">
+              Reset Options
+            </h3>
+
+            <div className="grid grid-cols-2 gap-2">
+              {(
+                [
+                  { id: 'missions', label: 'Reset Missions' },
+                  { id: 'habits', label: 'Reset Habits' },
+                  { id: 'goals', label: 'Reset Goals' },
+                  { id: 'stats', label: 'Reset Activity Log' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPendingReset(item.id)}
+                  className="min-h-[44px] px-2.5 py-2 text-xs font-medium border-2 border-[var(--rpg-border)] bg-[var(--rpg-panel-inner)] text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] hover:border-[var(--rpg-danger)]"
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+
+            {pendingReset && pendingReset !== 'all' && (
+              <div className="rpg-panel-inner border-[var(--rpg-danger)] p-3 space-y-2.5">
+                <p className="text-xs text-[var(--rpg-text)]">
+                  Clear all data in <strong>{pendingReset}</strong>? Earned character XP and level will remain intact.
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPendingReset(null)}
+                    className="rpg-btn flex-1"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void executeReset()}
+                    className="rpg-btn rpg-btn-danger flex-1"
+                  >
+                    Confirm
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {pendingReset !== 'all' ? (
+              <button
+                type="button"
+                onClick={() => setPendingReset('all')}
+                className="rpg-btn rpg-btn-danger w-full"
+              >
+                <RotateCcw className="w-4 h-4" />
+                <span>Reset All Progress</span>
+              </button>
+            ) : (
+              <div className="rpg-panel-inner border-[var(--rpg-danger)] p-3 space-y-2.5">
+                <div className="flex items-start gap-2 text-xs text-[var(--rpg-text)]">
+                  <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--rpg-danger)] mt-0.5" />
+                  <span>
+                    Erase everything (character, XP, quests, habits, goals, history) and restart onboarding. Type{' '}
+                    <strong className="font-mono-num">RESET</strong> to confirm.
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  value={resetInput}
+                  onChange={(e) => setResetInput(e.target.value)}
+                  placeholder="Type RESET"
+                  className="w-full min-h-[44px] bg-[var(--rpg-bg)] border-2 border-[var(--rpg-danger)] px-3 text-base sm:text-sm text-[var(--rpg-text)]"
+                />
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingReset(null);
+                      setResetInput('');
+                    }}
+                    className="rpg-btn flex-1"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={resetInput.trim().toUpperCase() !== 'RESET'}
+                    onClick={() => void executeReset()}
+                    className="rpg-btn rpg-btn-danger flex-1"
+                  >
+                    Erase All
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+};

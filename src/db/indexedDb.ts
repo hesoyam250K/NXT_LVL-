@@ -1,0 +1,384 @@
+import {
+  ActivityLog,
+  AppBackupPayload,
+  CharacterProfile,
+  Goal,
+  Habit,
+  HabitLog,
+  Mission,
+} from '../types/rpg';
+import { getTodayKey } from '../utils/date';
+
+const DB_NAME = 'nxtlvl_rpg_db';
+const DB_VERSION = 1;
+
+const STORES = {
+  PROFILE: 'profile',
+  MISSIONS: 'missions',
+  HABITS: 'habits',
+  HABIT_LOGS: 'habitLogs',
+  GOALS: 'goals',
+  ACTIVITY_LOGS: 'activityLogs',
+} as const;
+
+export function createDefaultProfile(): CharacterProfile {
+  return {
+    id: 'hero',
+    onboarded: false,
+    name: 'Adventurer',
+    gender: 'male',
+    archetype: 'sentinel',
+    activeTitle: 'The Novice',
+    unlockedTitles: ['The Novice'],
+    totalXp: 0,
+    attributes: {
+      mind: 0,
+      body: 0,
+      soul: 0,
+      heart: 0,
+      character: 0,
+      social: 0,
+    },
+    unlockedMilestones: [],
+    unlockedAchievements: {},
+    totalMissionsCompleted: 0,
+    totalHabitsCompleted: 0,
+    totalGoalsCompleted: 0,
+    mainQuestsWithSubsCompleted: 0,
+    lastProcessedDate: getTodayKey(),
+    settings: {
+      theme: 'charcoal-emerald',
+      soundEnabled: true,
+      soundVolume: 70,
+      dailyXpTarget: 100,
+      suggestAttributes: true,
+      confirmDestructive: true,
+    },
+    createdAt: new Date().toISOString(),
+  };
+}
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDatabase(): Promise<IDBDatabase> {
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(STORES.PROFILE)) {
+        db.createObjectStore(STORES.PROFILE, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.MISSIONS)) {
+        db.createObjectStore(STORES.MISSIONS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.HABITS)) {
+        db.createObjectStore(STORES.HABITS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.HABIT_LOGS)) {
+        db.createObjectStore(STORES.HABIT_LOGS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.GOALS)) {
+        db.createObjectStore(STORES.GOALS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORES.ACTIVITY_LOGS)) {
+        db.createObjectStore(STORES.ACTIVITY_LOGS, { keyPath: 'date' });
+      }
+    };
+
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+
+    request.onerror = () => {
+      dbPromise = null;
+      reject(request.error);
+    };
+  });
+
+  return dbPromise;
+}
+
+function reqToPromise<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function txDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export interface LoadedRpgState {
+  profile: CharacterProfile;
+  missions: Mission[];
+  habits: Habit[];
+  habitLogs: HabitLog[];
+  goals: Goal[];
+  activityLogs: ActivityLog[];
+}
+
+function normalizeProfile(raw: CharacterProfile): CharacterProfile {
+  const def = createDefaultProfile();
+  return {
+    ...def,
+    ...raw,
+    attributes: { ...def.attributes, ...(raw.attributes || {}) },
+    settings: { ...def.settings, ...(raw.settings || {}) },
+    unlockedTitles:
+      Array.isArray(raw.unlockedTitles) && raw.unlockedTitles.length > 0
+        ? raw.unlockedTitles
+        : ['The Novice'],
+  };
+}
+
+export async function loadAllData(): Promise<LoadedRpgState> {
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [
+      STORES.PROFILE,
+      STORES.MISSIONS,
+      STORES.HABITS,
+      STORES.HABIT_LOGS,
+      STORES.GOALS,
+      STORES.ACTIVITY_LOGS,
+    ],
+    'readonly'
+  );
+
+  const [profiles, missions, habits, habitLogs, goals, activityLogs] = await Promise.all([
+    reqToPromise<CharacterProfile[]>(tx.objectStore(STORES.PROFILE).getAll()),
+    reqToPromise<Mission[]>(tx.objectStore(STORES.MISSIONS).getAll()),
+    reqToPromise<Habit[]>(tx.objectStore(STORES.HABITS).getAll()),
+    reqToPromise<HabitLog[]>(tx.objectStore(STORES.HABIT_LOGS).getAll()),
+    reqToPromise<Goal[]>(tx.objectStore(STORES.GOALS).getAll()),
+    reqToPromise<ActivityLog[]>(tx.objectStore(STORES.ACTIVITY_LOGS).getAll()),
+  ]);
+
+  await txDone(tx);
+
+  let profile = profiles.find((p) => p.id === 'hero');
+  if (!profile) {
+    profile = createDefaultProfile();
+    await saveProfile(profile);
+  } else {
+    profile = normalizeProfile(profile);
+  }
+
+  return {
+    profile,
+    missions: missions.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    habits: habits.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    habitLogs,
+    goals: goals.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    activityLogs,
+  };
+}
+
+export async function saveProfile(profile: CharacterProfile): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.PROFILE, 'readwrite');
+  tx.objectStore(STORES.PROFILE).put(profile);
+  await txDone(tx);
+}
+
+export async function upsertMission(mission: Mission): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.MISSIONS, 'readwrite');
+  tx.objectStore(STORES.MISSIONS).put(mission);
+  await txDone(tx);
+}
+
+export async function upsertMissionsBatch(missions: Mission[]): Promise<void> {
+  if (missions.length === 0) return;
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.MISSIONS, 'readwrite');
+  const store = tx.objectStore(STORES.MISSIONS);
+  for (const m of missions) store.put(m);
+  await txDone(tx);
+}
+
+export async function deleteMissionRecord(id: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.MISSIONS, 'readwrite');
+  tx.objectStore(STORES.MISSIONS).delete(id);
+  await txDone(tx);
+}
+
+export async function upsertHabit(habit: Habit): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.HABITS, 'readwrite');
+  tx.objectStore(STORES.HABITS).put(habit);
+  await txDone(tx);
+}
+
+export async function deleteHabitAndLogs(habitId: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction([STORES.HABITS, STORES.HABIT_LOGS], 'readwrite');
+  tx.objectStore(STORES.HABITS).delete(habitId);
+  const logsStore = tx.objectStore(STORES.HABIT_LOGS);
+  const allLogs = await reqToPromise<HabitLog[]>(logsStore.getAll());
+  for (const log of allLogs) {
+    if (log.habitId === habitId) {
+      logsStore.delete(log.id);
+    }
+  }
+  await txDone(tx);
+}
+
+export async function putHabitLog(log: HabitLog): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.HABIT_LOGS, 'readwrite');
+  tx.objectStore(STORES.HABIT_LOGS).put(log);
+  await txDone(tx);
+}
+
+export async function deleteHabitLogRecord(logId: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.HABIT_LOGS, 'readwrite');
+  tx.objectStore(STORES.HABIT_LOGS).delete(logId);
+  await txDone(tx);
+}
+
+export async function upsertGoal(goal: Goal): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.GOALS, 'readwrite');
+  tx.objectStore(STORES.GOALS).put(goal);
+  await txDone(tx);
+}
+
+export async function deleteGoalRecord(goalId: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.GOALS, 'readwrite');
+  tx.objectStore(STORES.GOALS).delete(goalId);
+  await txDone(tx);
+}
+
+export async function upsertActivityLog(log: ActivityLog): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.ACTIVITY_LOGS, 'readwrite');
+  tx.objectStore(STORES.ACTIVITY_LOGS).put(log);
+  await txDone(tx);
+}
+
+export async function exportBackupPayload(): Promise<AppBackupPayload> {
+  const state = await loadAllData();
+  return {
+    version: 2,
+    exportedAt: new Date().toISOString(),
+    ...state,
+  };
+}
+
+export function validateBackupPayload(raw: unknown): raw is AppBackupPayload {
+  if (!raw || typeof raw !== 'object') return false;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.version !== 'number') return false;
+  if (!obj.profile || typeof obj.profile !== 'object') return false;
+  const prof = obj.profile as Record<string, unknown>;
+  if (prof.id !== 'hero' || typeof prof.totalXp !== 'number') return false;
+  if (!Array.isArray(obj.missions)) return false;
+  if (!Array.isArray(obj.habits)) return false;
+  if (!Array.isArray(obj.habitLogs)) return false;
+  if (!Array.isArray(obj.activityLogs)) return false;
+  return true;
+}
+
+export async function importBackupPayload(payload: AppBackupPayload): Promise<LoadedRpgState> {
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [
+      STORES.PROFILE,
+      STORES.MISSIONS,
+      STORES.HABITS,
+      STORES.HABIT_LOGS,
+      STORES.GOALS,
+      STORES.ACTIVITY_LOGS,
+    ],
+    'readwrite'
+  );
+
+  tx.objectStore(STORES.PROFILE).clear();
+  tx.objectStore(STORES.MISSIONS).clear();
+  tx.objectStore(STORES.HABITS).clear();
+  tx.objectStore(STORES.HABIT_LOGS).clear();
+  tx.objectStore(STORES.GOALS).clear();
+  tx.objectStore(STORES.ACTIVITY_LOGS).clear();
+
+  tx.objectStore(STORES.PROFILE).put(normalizeProfile(payload.profile));
+  for (const m of payload.missions) tx.objectStore(STORES.MISSIONS).put(m);
+  for (const h of payload.habits) tx.objectStore(STORES.HABITS).put(h);
+  for (const l of payload.habitLogs) tx.objectStore(STORES.HABIT_LOGS).put(l);
+  for (const g of payload.goals || []) tx.objectStore(STORES.GOALS).put(g);
+  for (const a of payload.activityLogs) tx.objectStore(STORES.ACTIVITY_LOGS).put(a);
+
+  await txDone(tx);
+  return loadAllData();
+}
+
+export async function resetSectionStore(
+  section: 'missions' | 'habits' | 'goals' | 'stats'
+): Promise<LoadedRpgState> {
+  const db = await openDatabase();
+
+  if (section === 'missions') {
+    const tx = db.transaction(STORES.MISSIONS, 'readwrite');
+    tx.objectStore(STORES.MISSIONS).clear();
+    await txDone(tx);
+  } else if (section === 'habits') {
+    const tx = db.transaction([STORES.HABITS, STORES.HABIT_LOGS], 'readwrite');
+    tx.objectStore(STORES.HABITS).clear();
+    tx.objectStore(STORES.HABIT_LOGS).clear();
+    await txDone(tx);
+  } else if (section === 'goals') {
+    const tx = db.transaction(STORES.GOALS, 'readwrite');
+    tx.objectStore(STORES.GOALS).clear();
+    await txDone(tx);
+  } else if (section === 'stats') {
+    const tx = db.transaction(STORES.ACTIVITY_LOGS, 'readwrite');
+    tx.objectStore(STORES.ACTIVITY_LOGS).clear();
+    await txDone(tx);
+  }
+
+  return loadAllData();
+}
+
+export async function resetAllDatabaseData(): Promise<LoadedRpgState> {
+  const db = await openDatabase();
+  const tx = db.transaction(
+    [
+      STORES.PROFILE,
+      STORES.MISSIONS,
+      STORES.HABITS,
+      STORES.HABIT_LOGS,
+      STORES.GOALS,
+      STORES.ACTIVITY_LOGS,
+    ],
+    'readwrite'
+  );
+
+  tx.objectStore(STORES.PROFILE).clear();
+  tx.objectStore(STORES.MISSIONS).clear();
+  tx.objectStore(STORES.HABITS).clear();
+  tx.objectStore(STORES.HABIT_LOGS).clear();
+  tx.objectStore(STORES.GOALS).clear();
+  tx.objectStore(STORES.ACTIVITY_LOGS).clear();
+
+  const freshProfile = createDefaultProfile();
+  tx.objectStore(STORES.PROFILE).put(freshProfile);
+
+  await txDone(tx);
+  return loadAllData();
+}

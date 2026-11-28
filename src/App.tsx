@@ -1,0 +1,1452 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BarChart3,
+  Calendar,
+  CheckSquare,
+  Home,
+  ScrollText,
+  Settings,
+  User,
+} from 'lucide-react';
+import {
+  ActivityLog,
+  AppBackupPayload,
+  AppSettings,
+  ArchetypeId,
+  AttributeKey,
+  CharacterProfile,
+  Gender,
+  Goal,
+  GoalStatus,
+  GoalTerm,
+  Habit,
+  HabitLog,
+  HabitScheduleType,
+  Mission,
+  MissionCategory,
+  MissionDifficulty,
+  NavTab,
+  QuestsSubTab,
+  SubMission,
+} from './types/rpg';
+import {
+  createDefaultProfile,
+  deleteGoalRecord,
+  deleteHabitAndLogs,
+  deleteHabitLogRecord,
+  deleteMissionRecord,
+  exportBackupPayload,
+  importBackupPayload,
+  loadAllData,
+  putHabitLog,
+  resetAllDatabaseData,
+  resetSectionStore,
+  saveProfile,
+  upsertActivityLog,
+  upsertGoal,
+  upsertHabit,
+  upsertMission,
+  upsertMissionsBatch,
+} from './db/indexedDb';
+import { getTodayKey, isHabitScheduledOnDate } from './utils/date';
+import {
+  ACHIEVEMENTS,
+  ATTRIBUTE_META,
+  calculateLevelState,
+  calculateStreaks,
+  DIFFICULTY_ATTR_POINTS,
+  evaluateProgressionMilestones,
+  MAIN_QUEST_BONUS_ATTR,
+  MAIN_QUEST_BONUS_XP,
+  processMidnightTransitions,
+} from './utils/progression';
+import { playSound } from './utils/sound';
+import { PixelIcon } from './components/PixelSprites';
+import { ComicStar } from './components/ComicAccents';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineBanner } from './components/OfflineBanner';
+import { LevelUpModal } from './components/LevelUpModal';
+import { MissionModal } from './components/MissionModal';
+import { HabitModal } from './components/HabitModal';
+import { GoalModal } from './components/GoalModal';
+import { OnboardingView } from './views/OnboardingView';
+import { HomeView } from './views/HomeView';
+import { MissionsView } from './views/MissionsView';
+import { HabitsView } from './views/HabitsView';
+import { GoalsView } from './views/GoalsView';
+import { CalendarView } from './views/CalendarView';
+import { CharacterView } from './views/CharacterView';
+import { StatsView } from './views/StatsView';
+import { SettingsView } from './views/SettingsView';
+
+const NAV_ITEMS: {
+  id: NavTab;
+  label: string;
+  Icon: React.ComponentType<{ className?: string }>;
+}[] = [
+  { id: 'home', label: 'Home', Icon: Home },
+  { id: 'quests', label: 'Quests', Icon: ScrollText },
+  { id: 'habits', label: 'Habits', Icon: CheckSquare },
+  { id: 'stats', label: 'Stats', Icon: BarChart3 },
+  { id: 'character', label: 'You', Icon: User },
+];
+
+const NAV_ORDER: NavTab[] = NAV_ITEMS.map((item) => item.id);
+
+export default function App() {
+  const [loading, setLoading] = useState(true);
+  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [slideDir, setSlideDir] = useState<'left' | 'right' | null>(null);
+  const [questsSubTab, setQuestsSubTab] = useState<QuestsSubTab>('missions');
+
+  const swipeContainerRef = useRef<HTMLDivElement | null>(null);
+  const suppressClickRef = useRef(false);
+  const touchStateRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    lock: 'none' | 'horizontal' | 'vertical';
+    lastDx: number;
+  } | null>(null);
+
+  const [profile, setProfile] = useState<CharacterProfile>(() => createDefaultProfile());
+  const [missions, setMissions] = useState<Mission[]>([]);
+  const [habits, setHabits] = useState<Habit[]>([]);
+  const [habitLogs, setHabitLogs] = useState<HabitLog[]>([]);
+  const [goals, setGoals] = useState<Goal[]>([]);
+  const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+
+  // Modals & Notifications
+  const [missionModalOpen, setMissionModalOpen] = useState(false);
+  const [editingMission, setEditingMission] = useState<Mission | null>(null);
+  const [defaultMissionCategory, setDefaultMissionCategory] = useState<MissionCategory>('daily');
+
+  const [habitModalOpen, setHabitModalOpen] = useState(false);
+  const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
+
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [levelUpTarget, setLevelUpTarget] = useState<number | null>(null);
+  const [xpToast, setXpToast] = useState<string | null>(null);
+  const [achievementBanner, setAchievementBanner] = useState<{
+    id: string;
+    title: string;
+    description: string;
+  } | null>(null);
+
+  // Apply selected theme to root element
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', profile.settings.theme);
+  }, [profile.settings.theme]);
+
+  const runMidnightCheck = useCallback(
+    async (currentMissions: Mission[], currentProfile: CharacterProfile) => {
+      const today = getTodayKey();
+      const { updatedMissions, changed } = processMidnightTransitions(currentMissions, today);
+      if (changed.length > 0) {
+        setMissions(updatedMissions);
+        await upsertMissionsBatch(changed);
+      }
+      if (currentProfile.lastProcessedDate !== today) {
+        const nextProf = { ...currentProfile, lastProcessedDate: today };
+        setProfile(nextProf);
+        await saveProfile(nextProf);
+      }
+    },
+    []
+  );
+
+  // Initial IndexedDB load + midnight check
+  useEffect(() => {
+    let mounted = true;
+    loadAllData()
+      .then(async (data) => {
+        if (!mounted) return;
+        const today = getTodayKey();
+        const { updatedMissions, changed } = processMidnightTransitions(data.missions, today);
+        if (changed.length > 0) {
+          await upsertMissionsBatch(changed);
+        }
+        let prof = data.profile;
+        if (prof.lastProcessedDate !== today) {
+          prof = { ...prof, lastProcessedDate: today };
+          await saveProfile(prof);
+        }
+        if (!mounted) return;
+        setProfile(prof);
+        setMissions(updatedMissions);
+        setHabits(data.habits);
+        setHabitLogs(data.habitLogs);
+        setGoals(data.goals);
+        setActivityLogs(data.activityLogs);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (mounted) setLoading(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Re-check local midnight boundary on focus or every 60s
+  useEffect(() => {
+    const check = () => {
+      if (loading) return;
+      if (profile.lastProcessedDate !== getTodayKey()) {
+        void runMidnightCheck(missions, profile);
+      }
+    };
+    const interval = setInterval(check, 60000);
+    window.addEventListener('focus', check);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', check);
+    };
+  }, [loading, missions, profile, runMidnightCheck]);
+
+  // Auto-dismiss toasts
+  useEffect(() => {
+    if (!xpToast) return;
+    const t = setTimeout(() => setXpToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [xpToast]);
+
+  useEffect(() => {
+    if (!achievementBanner) return;
+    const t = setTimeout(() => setAchievementBanner(null), 4000);
+    return () => clearTimeout(t);
+  }, [achievementBanner]);
+
+  const sound = useCallback(
+    (fx: Parameters<typeof playSound>[0]) => {
+      playSound(fx, profile.settings.soundEnabled, profile.settings.soundVolume);
+    },
+    [profile.settings.soundEnabled, profile.settings.soundVolume]
+  );
+
+  const navigateToTab = useCallback(
+    (nextTab: NavTab, questsSub?: QuestsSubTab) => {
+      if (questsSub) {
+        setQuestsSubTab(questsSub);
+      }
+      if (nextTab === activeTab) return;
+      const prevIdx = NAV_ORDER.indexOf(activeTab);
+      const nextIdx = NAV_ORDER.indexOf(nextTab);
+      setSlideDir(nextIdx > prevIdx ? 'right' : 'left');
+      setActiveTab(nextTab);
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    },
+    [activeTab]
+  );
+
+  const anyModalOpen =
+    missionModalOpen ||
+    habitModalOpen ||
+    goalModalOpen ||
+    settingsOpen ||
+    levelUpTarget !== null;
+
+  const resetSwipeTransform = useCallback((animate = true) => {
+    const el = swipeContainerRef.current;
+    if (!el) return;
+    el.style.transition = animate ? 'transform 160ms cubic-bezier(0.16, 1, 0.3, 1)' : 'none';
+    el.style.transform = 'translate3d(0, 0, 0)';
+  }, []);
+
+  const handleTouchStart = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      if (anyModalOpen || e.touches.length !== 1) {
+        touchStateRef.current = null;
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target) {
+        if (
+          target.closest(
+            'input, textarea, select, option, [role="slider"], [data-no-swipe="true"], .recharts-wrapper'
+          )
+        ) {
+          touchStateRef.current = null;
+          return;
+        }
+        let cursor: HTMLElement | null = target;
+        while (cursor && cursor !== swipeContainerRef.current) {
+          if (cursor.scrollWidth > cursor.clientWidth + 2) {
+            const overflowX = window.getComputedStyle(cursor).overflowX;
+            if (overflowX === 'auto' || overflowX === 'scroll') {
+              touchStateRef.current = null;
+              return;
+            }
+          }
+          cursor = cursor.parentElement;
+        }
+      }
+
+      const touch = e.touches[0];
+      touchStateRef.current = {
+        startX: touch.clientX,
+        startY: touch.clientY,
+        startTime: performance.now(),
+        lock: 'none',
+        lastDx: 0,
+      };
+    },
+    [anyModalOpen]
+  );
+
+  const handleTouchMove = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      const state = touchStateRef.current;
+      if (!state || e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - state.startX;
+      const dy = touch.clientY - state.startY;
+
+      if (state.lock === 'none') {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) >= Math.abs(dx) * 0.85) {
+          state.lock = 'vertical';
+          return;
+        }
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          state.lock = 'horizontal';
+          if (swipeContainerRef.current) {
+            swipeContainerRef.current.style.transition = 'none';
+          }
+        } else {
+          return;
+        }
+      }
+
+      if (state.lock === 'horizontal') {
+        state.lastDx = dx;
+        const idx = NAV_ORDER.indexOf(activeTab);
+        const atBoundary =
+          (idx === 0 && dx > 0) || (idx === NAV_ORDER.length - 1 && dx < 0);
+        const offset = atBoundary
+          ? Math.sign(dx) * Math.min(26, Math.abs(dx) * 0.2)
+          : Math.sign(dx) * Math.min(92, Math.abs(dx) * 0.42);
+
+        if (swipeContainerRef.current) {
+          swipeContainerRef.current.style.transform = `translate3d(${offset}px, 0, 0)`;
+        }
+      }
+    },
+    [activeTab]
+  );
+
+  const handleTouchEnd = useCallback(
+    (e: React.TouchEvent<HTMLElement>) => {
+      const state = touchStateRef.current;
+      touchStateRef.current = null;
+      if (!state) return;
+
+      if (state.lock !== 'horizontal') {
+        resetSwipeTransform(false);
+        return;
+      }
+
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 120);
+
+      const dx = state.lastDx;
+      const elapsed = Math.max(1, performance.now() - state.startTime);
+      const velocity = Math.abs(dx) / elapsed;
+      const idx = NAV_ORDER.indexOf(activeTab);
+      const shouldSwitch =
+        e.type === 'touchend' &&
+        (Math.abs(dx) >= 54 || (Math.abs(dx) >= 28 && velocity >= 0.3));
+
+      resetSwipeTransform(true);
+
+      if (shouldSwitch) {
+        if (dx < 0 && idx < NAV_ORDER.length - 1) {
+          sound('click');
+          navigateToTab(NAV_ORDER[idx + 1]);
+        } else if (dx > 0 && idx > 0) {
+          sound('click');
+          navigateToTab(NAV_ORDER[idx - 1]);
+        }
+      }
+    },
+    [activeTab, navigateToTab, resetSwipeTransform, sound]
+  );
+
+  const handleMainClickCapture = useCallback((e: React.MouseEvent<HTMLElement>) => {
+    if (suppressClickRef.current) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, []);
+
+  const applyProgressionUpdates = useCallback(
+    async (
+      prevProfile: CharacterProfile,
+      nextProfile: CharacterProfile,
+      nextActivityLogs: ActivityLog[]
+    ) => {
+      const prevLevel = calculateLevelState(prevProfile.totalXp).level;
+      const nextLevel = calculateLevelState(nextProfile.totalXp).level;
+
+      const { currentStreak, longestStreak } = calculateStreaks(nextActivityLogs, getTodayKey());
+      const { newlyUnlockedAchievements, newlyUnlockedTitles } = evaluateProgressionMilestones(
+        nextProfile,
+        longestStreak,
+        currentStreak
+      );
+
+      let finalProfile = nextProfile;
+      if (newlyUnlockedAchievements.length > 0 || newlyUnlockedTitles.length > 0) {
+        const now = new Date().toISOString();
+        const updatedMap = { ...nextProfile.unlockedAchievements };
+        for (const id of newlyUnlockedAchievements) {
+          updatedMap[id] = now;
+        }
+        finalProfile = {
+          ...nextProfile,
+          unlockedAchievements: updatedMap,
+          unlockedTitles: Array.from(
+            new Set([...nextProfile.unlockedTitles, ...newlyUnlockedTitles])
+          ),
+        };
+      }
+
+      if (nextLevel > prevLevel) {
+        const updatedMilestones = Array.from(
+          new Set([...finalProfile.unlockedMilestones, nextLevel])
+        );
+        finalProfile = { ...finalProfile, unlockedMilestones: updatedMilestones };
+        setLevelUpTarget(nextLevel);
+        playSound('levelUp', finalProfile.settings.soundEnabled, finalProfile.settings.soundVolume);
+      } else if (newlyUnlockedAchievements.length > 0) {
+        playSound('achievement', finalProfile.settings.soundEnabled, finalProfile.settings.soundVolume);
+      }
+
+      if (newlyUnlockedAchievements.length > 0) {
+        const def = ACHIEVEMENTS.find((a) => a.id === newlyUnlockedAchievements[0]);
+        if (def) {
+          setAchievementBanner({ id: def.id, title: def.title, description: def.description });
+        }
+      }
+
+      setProfile(finalProfile);
+      await saveProfile(finalProfile);
+      return finalProfile;
+    },
+    []
+  );
+
+  // Sync linked Goal progress when missions change
+  const syncGoalFromMissions = useCallback(
+    async (
+      goalId: string,
+      updatedMissions: Mission[],
+      currentProfile: CharacterProfile,
+      currentActivityLogs: ActivityLog[]
+    ) => {
+      const targetGoal = goals.find((g) => g.id === goalId);
+      if (!targetGoal || !targetGoal.useAutoProgress) return;
+      const linked = updatedMissions.filter((m) => m.goalId === goalId);
+      if (linked.length === 0) return;
+      const done = linked.filter((m) => m.status === 'completed').length;
+      const pct = Math.round((done / linked.length) * 100);
+      const reached100 = pct >= 100;
+
+      const updatedGoal: Goal = {
+        ...targetGoal,
+        progress: pct,
+        status: reached100 ? 'completed' : 'active',
+        completedAt: reached100 ? targetGoal.completedAt || new Date().toISOString() : undefined,
+        xpAwarded: targetGoal.xpAwarded || (reached100 && targetGoal.xpReward > 0),
+      };
+
+      setGoals((prev) => prev.map((g) => (g.id === goalId ? updatedGoal : g)));
+      await upsertGoal(updatedGoal);
+
+      if (reached100 && !targetGoal.xpAwarded && targetGoal.xpReward > 0) {
+        const today = getTodayKey();
+        const existingDay = currentActivityLogs.find((a) => a.date === today) || {
+          date: today,
+          xpEarned: 0,
+          missionsCompleted: 0,
+          habitsCompleted: 0,
+          goalsCompleted: 0,
+        };
+        const nextDay: ActivityLog = {
+          ...existingDay,
+          xpEarned: existingDay.xpEarned + targetGoal.xpReward,
+          goalsCompleted: (existingDay.goalsCompleted || 0) + 1,
+        };
+        const nextLogs = currentActivityLogs.some((a) => a.date === today)
+          ? currentActivityLogs.map((a) => (a.date === today ? nextDay : a))
+          : [...currentActivityLogs, nextDay];
+        setActivityLogs(nextLogs);
+        await upsertActivityLog(nextDay);
+
+        const nextProf: CharacterProfile = {
+          ...currentProfile,
+          totalXp: currentProfile.totalXp + targetGoal.xpReward,
+          totalGoalsCompleted: currentProfile.totalGoalsCompleted + 1,
+        };
+        await applyProgressionUpdates(currentProfile, nextProf, nextLogs);
+        setXpToast(`Goal Completed! +${targetGoal.xpReward} XP`);
+      }
+    },
+    [goals, applyProgressionUpdates]
+  );
+
+  // Onboarding
+  const handleCompleteOnboarding = async (data: {
+    name: string;
+    gender: Gender;
+    archetype: ArchetypeId;
+  }) => {
+    sound('complete');
+    const next: CharacterProfile = {
+      ...profile,
+      onboarded: true,
+      name: data.name,
+      gender: data.gender,
+      archetype: data.archetype,
+      lastProcessedDate: getTodayKey(),
+    };
+    setProfile(next);
+    await saveProfile(next);
+  };
+
+  // Mission CRUD
+  const handleSaveMission = async (data: {
+    id?: string;
+    title: string;
+    description: string;
+    category: MissionCategory;
+    difficulty: MissionDifficulty;
+    xpReward: number;
+    attribute: AttributeKey;
+    deadline?: string;
+    goalId?: string;
+    subMissions: SubMission[];
+  }) => {
+    sound('click');
+    const today = getTodayKey();
+
+    if (data.id) {
+      const existing = missions.find((m) => m.id === data.id);
+      if (!existing) return;
+      const updated: Mission = {
+        ...existing,
+        title: data.title,
+        description: data.description,
+        category: data.category,
+        difficulty: data.difficulty,
+        xpReward: existing.xpAwarded ? existing.xpReward : data.xpReward,
+        attribute: data.attribute,
+        deadline: data.deadline,
+        goalId: data.goalId,
+        subMissions: data.subMissions,
+      };
+      const nextList = missions.map((m) => (m.id === updated.id ? updated : m));
+      setMissions(nextList);
+      await upsertMission(updated);
+      if (updated.goalId) {
+        await syncGoalFromMissions(updated.goalId, nextList, profile, activityLogs);
+      }
+    } else {
+      const created: Mission = {
+        id: `mis_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: data.title,
+        description: data.description,
+        category: data.category,
+        difficulty: data.difficulty,
+        xpReward: data.xpReward,
+        attribute: data.attribute,
+        deadline: data.deadline,
+        goalId: data.goalId,
+        status: 'active',
+        xpAwarded: false,
+        subMissions: data.subMissions,
+        createdDate: today,
+        createdAt: new Date().toISOString(),
+      };
+      const nextList = [created, ...missions];
+      setMissions(nextList);
+      await upsertMission(created);
+      if (created.goalId) {
+        await syncGoalFromMissions(created.goalId, nextList, profile, activityLogs);
+      }
+    }
+  };
+
+  const handleDeleteMission = async (missionId: string) => {
+    sound('delete');
+    const target = missions.find((m) => m.id === missionId);
+    const nextList = missions.filter((m) => m.id !== missionId);
+    setMissions(nextList);
+    await deleteMissionRecord(missionId);
+    if (target?.goalId) {
+      await syncGoalFromMissions(target.goalId, nextList, profile, activityLogs);
+    }
+  };
+
+  const handleAbandonMission = async (missionId: string) => {
+    const mission = missions.find((m) => m.id === missionId);
+    if (!mission || mission.status !== 'active') return;
+    sound('click');
+    const updated: Mission = {
+      ...mission,
+      status: 'abandoned',
+      closedDate: getTodayKey(),
+    };
+    setMissions((prev) => prev.map((m) => (m.id === missionId ? updated : m)));
+    await upsertMission(updated);
+  };
+
+  const handleRequeueDailyMission = async (mission: Mission) => {
+    sound('click');
+    const today = getTodayKey();
+    const cloned: Mission = {
+      ...mission,
+      id: `mis_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      status: 'active',
+      completedAt: undefined,
+      closedDate: undefined,
+      xpAwarded: false,
+      bonusAwarded: false,
+      subMissions: mission.subMissions.map((s) => ({ ...s, completed: false })),
+      createdDate: today,
+      createdAt: new Date().toISOString(),
+    };
+    setMissions((prev) => [cloned, ...prev]);
+    await upsertMission(cloned);
+  };
+
+  const handleToggleSubMission = async (missionId: string, subId: string) => {
+    const target = missions.find((m) => m.id === missionId);
+    if (!target || target.status !== 'active') return;
+    sound('click');
+    const updated: Mission = {
+      ...target,
+      subMissions: target.subMissions.map((s) =>
+        s.id === subId ? { ...s, completed: !s.completed } : s
+      ),
+    };
+    setMissions((prev) => prev.map((m) => (m.id === missionId ? updated : m)));
+    await upsertMission(updated);
+  };
+
+  const handleToggleMission = async (missionId: string) => {
+    const mission = missions.find((m) => m.id === missionId);
+    if (!mission || mission.status !== 'active') return;
+
+    const nowIso = new Date().toISOString();
+    const today = getTodayKey();
+
+    const hasSubQuests = mission.category === 'main' && mission.subMissions.length > 0;
+    const shouldAwardXp = !mission.xpAwarded;
+    const shouldAwardMainBonus = hasSubQuests && !mission.bonusAwarded;
+
+    const updatedMission: Mission = {
+      ...mission,
+      status: 'completed',
+      completedAt: nowIso,
+      closedDate: today,
+      xpAwarded: true,
+      bonusAwarded: mission.bonusAwarded || shouldAwardMainBonus,
+      subMissions: hasSubQuests
+        ? mission.subMissions.map((s) => ({ ...s, completed: true }))
+        : mission.subMissions,
+    };
+
+    const nextMissions = missions.map((m) => (m.id === missionId ? updatedMission : m));
+    setMissions(nextMissions);
+    await upsertMission(updatedMission);
+
+    let activeProf = profile;
+    let activeLogs = activityLogs;
+
+    if (shouldAwardXp) {
+      sound('complete');
+      const gainedXp = mission.xpReward + (shouldAwardMainBonus ? MAIN_QUEST_BONUS_XP : 0);
+      const gainedAttr =
+        DIFFICULTY_ATTR_POINTS[mission.difficulty] +
+        (shouldAwardMainBonus ? MAIN_QUEST_BONUS_ATTR : 0);
+
+      const existingDay = activityLogs.find((a) => a.date === today) || {
+        date: today,
+        xpEarned: 0,
+        missionsCompleted: 0,
+        habitsCompleted: 0,
+      };
+      const nextDay: ActivityLog = {
+        ...existingDay,
+        xpEarned: existingDay.xpEarned + gainedXp,
+        missionsCompleted: existingDay.missionsCompleted + 1,
+      };
+      activeLogs = activityLogs.some((a) => a.date === today)
+        ? activityLogs.map((a) => (a.date === today ? nextDay : a))
+        : [...activityLogs, nextDay];
+
+      setActivityLogs(activeLogs);
+      await upsertActivityLog(nextDay);
+
+      const nextProfile: CharacterProfile = {
+        ...profile,
+        totalXp: profile.totalXp + gainedXp,
+        totalMissionsCompleted: profile.totalMissionsCompleted + 1,
+        mainQuestsWithSubsCompleted:
+          profile.mainQuestsWithSubsCompleted + (shouldAwardMainBonus ? 1 : 0),
+        attributes: {
+          ...profile.attributes,
+          [mission.attribute]: (profile.attributes[mission.attribute] || 0) + gainedAttr,
+        },
+      };
+
+      activeProf = await applyProgressionUpdates(profile, nextProfile, activeLogs);
+      setXpToast(`+${gainedXp} XP · +${gainedAttr} ${ATTRIBUTE_META[mission.attribute].label}`);
+    }
+
+    if (updatedMission.goalId) {
+      await syncGoalFromMissions(updatedMission.goalId, nextMissions, activeProf, activeLogs);
+    }
+  };
+
+  // Habit CRUD & Today Completion
+  const handleSaveHabit = async (data: {
+    id?: string;
+    title: string;
+    description: string;
+    xpReward: number;
+    attribute: AttributeKey;
+    scheduleType: HabitScheduleType;
+    weekdays: number[];
+    weeklyTarget: number;
+    intervalDays: number;
+  }) => {
+    sound('click');
+    const today = getTodayKey();
+    if (data.id) {
+      const existing = habits.find((h) => h.id === data.id);
+      if (!existing) return;
+      const updated: Habit = {
+        ...existing,
+        title: data.title,
+        description: data.description,
+        xpReward: data.xpReward,
+        attribute: data.attribute,
+        scheduleType: data.scheduleType,
+        weekdays: data.weekdays,
+        weeklyTarget: data.weeklyTarget,
+        intervalDays: data.intervalDays,
+      };
+      setHabits((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
+      await upsertHabit(updated);
+    } else {
+      const created: Habit = {
+        id: `hab_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: data.title,
+        description: data.description,
+        xpReward: data.xpReward,
+        attribute: data.attribute,
+        scheduleType: data.scheduleType,
+        weekdays: data.weekdays,
+        weeklyTarget: data.weeklyTarget,
+        intervalDays: data.intervalDays,
+        createdDate: today,
+        createdAt: new Date().toISOString(),
+      };
+      setHabits((prev) => [...prev, created]);
+      await upsertHabit(created);
+    }
+  };
+
+  const handleDeleteHabit = async (habitId: string) => {
+    sound('delete');
+    setHabits((prev) => prev.filter((h) => h.id !== habitId));
+    setHabitLogs((prev) => prev.filter((l) => l.habitId !== habitId));
+    await deleteHabitAndLogs(habitId);
+  };
+
+  const handleToggleHabitToday = async (habitId: string) => {
+    const habit = habits.find((h) => h.id === habitId);
+    if (!habit) return;
+    const today = getTodayKey();
+    if (!isHabitScheduledOnDate(habit, today)) return;
+
+    const logId = `${habitId}_${today}`;
+    const existingLog = habitLogs.find((l) => l.id === logId);
+
+    if (existingLog) {
+      // Exact symmetric undo for same-day accidental tap
+      sound('click');
+      setHabitLogs((prev) => prev.filter((l) => l.id !== logId));
+      await deleteHabitLogRecord(logId);
+
+      const existingDay = activityLogs.find((a) => a.date === today);
+      if (existingDay) {
+        const revertedDay: ActivityLog = {
+          ...existingDay,
+          xpEarned: Math.max(0, existingDay.xpEarned - existingLog.xpAwarded),
+          habitsCompleted: Math.max(0, existingDay.habitsCompleted - 1),
+        };
+        setActivityLogs((prev) => prev.map((a) => (a.date === today ? revertedDay : a)));
+        await upsertActivityLog(revertedDay);
+      }
+
+      const nextAttrs = { ...profile.attributes };
+      nextAttrs[habit.attribute] = Math.max(0, (nextAttrs[habit.attribute] || 0) - 1);
+      if (habit.attribute !== 'character') {
+        nextAttrs.character = Math.max(0, (nextAttrs.character || 0) - 1);
+      }
+
+      const revertedProfile: CharacterProfile = {
+        ...profile,
+        totalXp: Math.max(0, profile.totalXp - existingLog.xpAwarded),
+        totalHabitsCompleted: Math.max(0, profile.totalHabitsCompleted - 1),
+        attributes: nextAttrs,
+      };
+      setProfile(revertedProfile);
+      await saveProfile(revertedProfile);
+      return;
+    }
+
+    sound('habit');
+    const newLog: HabitLog = {
+      id: logId,
+      habitId,
+      date: today,
+      completedAt: new Date().toISOString(),
+      xpAwarded: habit.xpReward,
+    };
+    setHabitLogs((prev) => [...prev, newLog]);
+    await putHabitLog(newLog);
+
+    const existingDay = activityLogs.find((a) => a.date === today) || {
+      date: today,
+      xpEarned: 0,
+      missionsCompleted: 0,
+      habitsCompleted: 0,
+    };
+    const nextDay: ActivityLog = {
+      ...existingDay,
+      xpEarned: existingDay.xpEarned + habit.xpReward,
+      habitsCompleted: existingDay.habitsCompleted + 1,
+    };
+    const nextActivityLogs = activityLogs.some((a) => a.date === today)
+      ? activityLogs.map((a) => (a.date === today ? nextDay : a))
+      : [...activityLogs, nextDay];
+
+    setActivityLogs(nextActivityLogs);
+    await upsertActivityLog(nextDay);
+
+    const nextAttrs = { ...profile.attributes };
+    nextAttrs[habit.attribute] = (nextAttrs[habit.attribute] || 0) + 1;
+    if (habit.attribute !== 'character') {
+      nextAttrs.character = (nextAttrs.character || 0) + 1;
+    }
+
+    const nextProfile: CharacterProfile = {
+      ...profile,
+      totalXp: profile.totalXp + habit.xpReward,
+      totalHabitsCompleted: profile.totalHabitsCompleted + 1,
+      attributes: nextAttrs,
+    };
+
+    await applyProgressionUpdates(profile, nextProfile, nextActivityLogs);
+    setXpToast(`+${habit.xpReward} XP · +1 ${ATTRIBUTE_META[habit.attribute].label}`);
+  };
+
+  // Goals CRUD
+  const handleSaveGoal = async (data: {
+    id?: string;
+    title: string;
+    description: string;
+    term: GoalTerm;
+    category: string;
+    targetDate?: string;
+    progress: number;
+    useAutoProgress: boolean;
+    status: GoalStatus;
+    xpReward: number;
+  }) => {
+    sound('click');
+    if (data.id) {
+      const existing = goals.find((g) => g.id === data.id);
+      if (!existing) return;
+      const updated: Goal = {
+        ...existing,
+        title: data.title,
+        description: data.description,
+        term: data.term,
+        category: data.category,
+        targetDate: data.targetDate,
+        progress: existing.xpAwarded ? 100 : data.progress,
+        useAutoProgress: data.useAutoProgress,
+        status: existing.status === 'completed' ? 'completed' : data.status,
+        xpReward: existing.xpAwarded ? existing.xpReward : data.xpReward,
+      };
+      setGoals((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
+      await upsertGoal(updated);
+    } else {
+      const created: Goal = {
+        id: `gol_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: data.title,
+        description: data.description,
+        term: data.term,
+        category: data.category,
+        targetDate: data.targetDate,
+        progress: data.progress,
+        useAutoProgress: data.useAutoProgress,
+        status: data.progress >= 100 ? 'completed' : data.status,
+        xpReward: data.xpReward,
+        xpAwarded: false,
+        createdAt: new Date().toISOString(),
+      };
+      setGoals((prev) => [created, ...prev]);
+      await upsertGoal(created);
+    }
+  };
+
+  const handleDeleteGoal = async (goalId: string) => {
+    sound('delete');
+    setGoals((prev) => prev.filter((g) => g.id !== goalId));
+    await deleteGoalRecord(goalId);
+    // Unlink any missions referencing this goal
+    const affected = missions.filter((m) => m.goalId === goalId);
+    if (affected.length > 0) {
+      const cleaned = affected.map((m) => ({ ...m, goalId: undefined }));
+      setMissions((prev) => prev.map((m) => (m.goalId === goalId ? { ...m, goalId: undefined } : m)));
+      await upsertMissionsBatch(cleaned);
+    }
+  };
+
+  const handleUpdateGoalProgress = async (goalId: string, progress: number) => {
+    const goal = goals.find((g) => g.id === goalId);
+    if (!goal || goal.status === 'completed') return;
+    sound('click');
+    const updated: Goal = { ...goal, progress: Math.max(0, Math.min(99, progress)) };
+    setGoals((prev) => prev.map((g) => (g.id === goalId ? updated : g)));
+    await upsertGoal(updated);
+  };
+
+  const handleCompleteGoal = async (goalId: string) => {
+    const goal = goals.find((g) => g.id === goalId);
+    if (!goal || goal.status === 'completed') return;
+
+    const shouldAward = !goal.xpAwarded && goal.xpReward > 0;
+    const updated: Goal = {
+      ...goal,
+      progress: 100,
+      status: 'completed',
+      xpAwarded: true,
+      completedAt: new Date().toISOString(),
+    };
+    setGoals((prev) => prev.map((g) => (g.id === goalId ? updated : g)));
+    await upsertGoal(updated);
+
+    if (shouldAward) {
+      sound('complete');
+      const today = getTodayKey();
+      const existingDay = activityLogs.find((a) => a.date === today) || {
+        date: today,
+        xpEarned: 0,
+        missionsCompleted: 0,
+        habitsCompleted: 0,
+        goalsCompleted: 0,
+      };
+      const nextDay: ActivityLog = {
+        ...existingDay,
+        xpEarned: existingDay.xpEarned + goal.xpReward,
+        goalsCompleted: (existingDay.goalsCompleted || 0) + 1,
+      };
+      const nextLogs = activityLogs.some((a) => a.date === today)
+        ? activityLogs.map((a) => (a.date === today ? nextDay : a))
+        : [...activityLogs, nextDay];
+      setActivityLogs(nextLogs);
+      await upsertActivityLog(nextDay);
+
+      const nextProf: CharacterProfile = {
+        ...profile,
+        totalXp: profile.totalXp + goal.xpReward,
+        totalGoalsCompleted: profile.totalGoalsCompleted + 1,
+      };
+      await applyProgressionUpdates(profile, nextProf, nextLogs);
+      setXpToast(`Goal Completed! +${goal.xpReward} XP`);
+    } else {
+      sound('complete');
+    }
+  };
+
+  // Profile & Settings Updates
+  const handleUpdateSettings = async (patch: Partial<AppSettings>) => {
+    const next: CharacterProfile = {
+      ...profile,
+      settings: { ...profile.settings, ...patch },
+    };
+    setProfile(next);
+    await saveProfile(next);
+  };
+
+  const handleUpdateName = async (name: string) => {
+    sound('click');
+    const next = { ...profile, name };
+    setProfile(next);
+    await saveProfile(next);
+  };
+
+  const handleSelectGender = async (gender: Gender) => {
+    sound('click');
+    const next = { ...profile, gender };
+    setProfile(next);
+    await saveProfile(next);
+  };
+
+  const handleSelectArchetype = async (archetype: ArchetypeId) => {
+    sound('click');
+    const next = { ...profile, archetype };
+    setProfile(next);
+    await saveProfile(next);
+  };
+
+  const handleSelectTitle = async (activeTitle: string) => {
+    sound('click');
+    const next = { ...profile, activeTitle };
+    setProfile(next);
+    await saveProfile(next);
+  };
+
+  // Data Management
+  const handleExportJson = async () => {
+    const payload = await exportBackupPayload();
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `nxtlvl-backup-${getTodayKey()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleConfirmImportPayload = async (payload: AppBackupPayload) => {
+    const loaded = await importBackupPayload(payload);
+    setProfile(loaded.profile);
+    setMissions(loaded.missions);
+    setHabits(loaded.habits);
+    setHabitLogs(loaded.habitLogs);
+    setGoals(loaded.goals);
+    setActivityLogs(loaded.activityLogs);
+    playSound('complete', loaded.profile.settings.soundEnabled, loaded.profile.settings.soundVolume);
+  };
+
+  const handleResetSection = async (section: 'missions' | 'habits' | 'goals' | 'stats') => {
+    const loaded = await resetSectionStore(section);
+    setMissions(loaded.missions);
+    setHabits(loaded.habits);
+    setHabitLogs(loaded.habitLogs);
+    setGoals(loaded.goals);
+    setActivityLogs(loaded.activityLogs);
+  };
+
+  const handleResetAll = async () => {
+    const fresh = await resetAllDatabaseData();
+    setProfile(fresh.profile);
+    setMissions(fresh.missions);
+    setHabits(fresh.habits);
+    setHabitLogs(fresh.habitLogs);
+    setGoals(fresh.goals);
+    setActivityLogs(fresh.activityLogs);
+    setActiveTab('home');
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-dvh bg-[var(--rpg-bg)] flex items-center justify-center p-4">
+        <div className="rpg-panel px-6 py-5 text-center space-y-2">
+          <p className="font-pixel text-sm text-[var(--rpg-accent-hi)]">NXT LVL</p>
+          <p className="text-xs text-[var(--rpg-muted)]">Loading save file...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!profile.onboarded) {
+    return <OnboardingView onComplete={(d) => void handleCompleteOnboarding(d)} />;
+  }
+
+  return (
+    <div className="min-h-dvh bg-[var(--rpg-bg)] text-[var(--rpg-text)] flex flex-col overflow-x-hidden">
+      {/* Compact Top App Bar (48px + top safe area, solid flat surface) */}
+      <header className="sticky top-0 z-30 pt-safe bg-[var(--rpg-surface)] border-b-2 border-[var(--rpg-ink)]">
+        <div className="max-w-5xl mx-auto h-12 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
+          <button
+            type="button"
+            onClick={() => {
+              sound('click');
+              navigateToTab('home');
+            }}
+            className="font-display font-extrabold text-base sm:text-lg tracking-tight text-[var(--rpg-accent-hi)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[44px]"
+          >
+            <PixelIcon name="sword" size={18} />
+            <span>NXT LVL</span>
+          </button>
+
+          {/* Desktop Navigation */}
+          <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
+            {NAV_ITEMS.map(({ id, label }) => {
+              const active = activeTab === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    sound('click');
+                    navigateToTab(id);
+                  }}
+                  className={`min-h-[38px] px-3 text-sm font-display font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors ${
+                    active
+                      ? 'border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)]'
+                      : 'border-transparent text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Utilities: Calendar Quick Access + Install + Settings */}
+          <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
+            <PWAInstallButton compact />
+
+            <button
+              type="button"
+              onClick={() => {
+                sound('click');
+                navigateToTab('quests', 'calendar');
+              }}
+              className={`min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors ${
+                activeTab === 'quests' && questsSubTab === 'calendar'
+                  ? 'text-[var(--rpg-accent-hi)]'
+                  : 'text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]'
+              }`}
+              aria-label="Open calendar"
+              title="Calendar"
+            >
+              <Calendar className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sound('click');
+                setSettingsOpen(true);
+              }}
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-gold)]"
+              aria-label="Open settings"
+              title="Settings"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* XP Reward Toast */}
+      {xpToast && (
+        <div
+          role="status"
+          className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] right-3 sm:right-4 z-40 max-w-[calc(100vw-1.5rem)] rpg-panel px-3 py-2 border-[var(--rpg-accent)] text-xs font-pixel text-[var(--rpg-accent-hi)] flex items-center gap-1.5 animate-comic-burst"
+        >
+          <ComicStar size={12} color="var(--rpg-gold)" className="shrink-0" />
+          <span className="truncate">{xpToast}</span>
+        </div>
+      )}
+
+      {/* Achievement Unlocked Banner */}
+      {achievementBanner && (
+        <div className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-sm rpg-panel-gold p-3 flex items-center gap-3 animate-comic-burst">
+          <PixelIcon name="trophy" size={24} />
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <ComicStar size={11} color="var(--rpg-gold)" />
+              <p className="font-pixel text-[11px] text-[var(--rpg-gold-hi)]">
+                Achievement Unlocked
+              </p>
+            </div>
+            <p className="text-xs font-semibold text-[var(--rpg-text)] truncate mt-0.5">
+              {achievementBanner.title} · {achievementBanner.description}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content with Horizontal Swipe Navigation */}
+      <main
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+        onClickCapture={handleMainClickCapture}
+        style={{ touchAction: 'pan-y' }}
+        className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-5 pt-4 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 overflow-x-hidden"
+      >
+        <div
+          ref={swipeContainerRef}
+          key={activeTab}
+          className={
+            slideDir === 'right'
+              ? 'animate-slide-right'
+              : slideDir === 'left'
+              ? 'animate-slide-left'
+              : undefined
+          }
+        >
+        {activeTab === 'home' && (
+          <HomeView
+            profile={profile}
+            missions={missions}
+            habits={habits}
+            habitLogs={habitLogs}
+            goals={goals}
+            activityLogs={activityLogs}
+            onOpenNewMission={() => {
+              setEditingMission(null);
+              setDefaultMissionCategory('daily');
+              setMissionModalOpen(true);
+            }}
+            onOpenNewHabit={() => {
+              setEditingHabit(null);
+              setHabitModalOpen(true);
+            }}
+            onToggleMission={(id) => void handleToggleMission(id)}
+            onToggleHabitToday={(id) => void handleToggleHabitToday(id)}
+            onNavigate={(tab, questsSub) => {
+              sound('click');
+              navigateToTab(tab, questsSub);
+            }}
+          />
+        )}
+
+        {activeTab === 'quests' && (
+          <div className="space-y-4">
+            {/* Quests Section Sub-Navigation: Missions | Goals | Calendar */}
+            <div className="rpg-panel p-1.5 grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'missions', label: 'Missions' },
+                  { id: 'goals', label: 'Goals' },
+                  { id: 'calendar', label: 'Calendar' },
+                ] as const
+              ).map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  onClick={() => {
+                    sound('click');
+                    setQuestsSubTab(sub.id);
+                  }}
+                  className={`min-h-[40px] text-xs font-display font-bold border-2 transition-colors ${
+                    questsSubTab === sub.id
+                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                  }`}
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+
+            {questsSubTab === 'missions' && (
+              <MissionsView
+                missions={missions}
+                goals={goals}
+                onNewMission={(cat) => {
+                  setEditingMission(null);
+                  setDefaultMissionCategory(cat || 'daily');
+                  setMissionModalOpen(true);
+                }}
+                onEditMission={(m) => {
+                  setEditingMission(m);
+                  setMissionModalOpen(true);
+                }}
+                onDeleteMission={(id) => void handleDeleteMission(id)}
+                onAbandonMission={(id) => void handleAbandonMission(id)}
+                onRequeueDailyMission={(m) => void handleRequeueDailyMission(m)}
+                onToggleMission={(id) => void handleToggleMission(id)}
+                onToggleSubMission={(mid, sid) => void handleToggleSubMission(mid, sid)}
+              />
+            )}
+
+            {questsSubTab === 'goals' && (
+              <GoalsView
+                goals={goals}
+                missions={missions}
+                onNewGoal={() => {
+                  setEditingGoal(null);
+                  setGoalModalOpen(true);
+                }}
+                onEditGoal={(g) => {
+                  setEditingGoal(g);
+                  setGoalModalOpen(true);
+                }}
+                onDeleteGoal={(id) => void handleDeleteGoal(id)}
+                onUpdateGoalProgress={(id, pct) => void handleUpdateGoalProgress(id, pct)}
+                onCompleteGoal={(id) => void handleCompleteGoal(id)}
+              />
+            )}
+
+            {questsSubTab === 'calendar' && (
+              <CalendarView
+                missions={missions}
+                habits={habits}
+                habitLogs={habitLogs}
+                goals={goals}
+                activityLogs={activityLogs}
+              />
+            )}
+          </div>
+        )}
+
+        {activeTab === 'habits' && (
+          <HabitsView
+            habits={habits}
+            habitLogs={habitLogs}
+            onNewHabit={() => {
+              setEditingHabit(null);
+              setHabitModalOpen(true);
+            }}
+            onEditHabit={(h) => {
+              setEditingHabit(h);
+              setHabitModalOpen(true);
+            }}
+            onDeleteHabit={(id) => void handleDeleteHabit(id)}
+            onToggleHabitToday={(id) => void handleToggleHabitToday(id)}
+          />
+        )}
+
+        {activeTab === 'stats' && (
+          <StatsView
+            profile={profile}
+            habits={habits}
+            habitLogs={habitLogs}
+            goals={goals}
+            activityLogs={activityLogs}
+          />
+        )}
+
+        {activeTab === 'character' && (
+          <CharacterView
+            profile={profile}
+            activityLogs={activityLogs}
+            onUpdateName={(name) => void handleUpdateName(name)}
+            onSelectGender={(g) => void handleSelectGender(g)}
+            onSelectArchetype={(a) => void handleSelectArchetype(a)}
+            onSelectTitle={(t) => void handleSelectTitle(t)}
+          />
+        )}
+        </div>
+      </main>
+
+      {/* Mobile Bottom Navigation Bar (56px + bottom safe area, solid flat surface) */}
+      <nav
+        aria-label="Mobile Navigation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--rpg-surface)] border-t-2 border-[var(--rpg-ink)] pb-safe"
+      >
+        <div className="grid grid-cols-5 h-14">
+          {NAV_ITEMS.map(({ id, label, Icon }) => {
+            const active = activeTab === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => {
+                  sound('click');
+                  navigateToTab(id);
+                }}
+                className={`relative min-h-[48px] px-1 flex flex-col items-center justify-center gap-1 transition-colors border-t-2 ${
+                  active
+                    ? 'text-[var(--rpg-accent-hi)] bg-[var(--rpg-panel)] border-[var(--rpg-accent)]'
+                    : 'text-[var(--rpg-muted)] border-transparent active:bg-[var(--rpg-panel-inner)]'
+                }`}
+              >
+                <Icon className="w-5 h-5 shrink-0" />
+                <span className="font-pixel text-[9.5px] leading-none tracking-tight">
+                  {label}
+                </span>
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-2 w-1.5 h-1.5 bg-[var(--rpg-accent)]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      <OfflineBanner />
+
+      {/* Modals */}
+      <MissionModal
+        isOpen={missionModalOpen}
+        editingMission={editingMission}
+        defaultCategory={defaultMissionCategory}
+        goals={goals}
+        suggestEnabled={profile.settings.suggestAttributes}
+        onClose={() => {
+          setMissionModalOpen(false);
+          setEditingMission(null);
+        }}
+        onSave={(data) => void handleSaveMission(data)}
+      />
+
+      <HabitModal
+        isOpen={habitModalOpen}
+        editingHabit={editingHabit}
+        suggestEnabled={profile.settings.suggestAttributes}
+        onClose={() => {
+          setHabitModalOpen(false);
+          setEditingHabit(null);
+        }}
+        onSave={(data) => void handleSaveHabit(data)}
+      />
+
+      <GoalModal
+        isOpen={goalModalOpen}
+        editingGoal={editingGoal}
+        onClose={() => {
+          setGoalModalOpen(false);
+          setEditingGoal(null);
+        }}
+        onSave={(data) => void handleSaveGoal(data)}
+      />
+
+      <SettingsView
+        isOpen={settingsOpen}
+        settings={profile.settings}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateSettings={(patch) => void handleUpdateSettings(patch)}
+        onExportJson={handleExportJson}
+        onConfirmImportPayload={handleConfirmImportPayload}
+        onResetSection={handleResetSection}
+        onResetAll={handleResetAll}
+      />
+
+      <LevelUpModal
+        newLevel={levelUpTarget}
+        archetype={profile.archetype}
+        gender={profile.gender}
+        onClose={() => setLevelUpTarget(null)}
+      />
+    </div>
+  );
+}

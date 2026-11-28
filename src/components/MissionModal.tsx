@@ -1,0 +1,437 @@
+import React, { useEffect, useState } from 'react';
+import { Plus, Trash2, X } from 'lucide-react';
+import {
+  AttributeKey,
+  Goal,
+  Mission,
+  MissionCategory,
+  MissionDifficulty,
+  SubMission,
+} from '../types/rpg';
+import {
+  ATTRIBUTE_KEYS,
+  ATTRIBUTE_META,
+  CATEGORY_META,
+  DIFFICULTY_META,
+  DIFFICULTY_XP,
+  MAIN_QUEST_BONUS_XP,
+  suggestAttributeForTitle,
+} from '../utils/progression';
+
+interface MissionModalProps {
+  isOpen: boolean;
+  editingMission: Mission | null;
+  defaultCategory?: MissionCategory;
+  goals: Goal[];
+  suggestEnabled: boolean;
+  onClose: () => void;
+  onSave: (data: {
+    id?: string;
+    title: string;
+    description: string;
+    category: MissionCategory;
+    difficulty: MissionDifficulty;
+    xpReward: number;
+    attribute: AttributeKey;
+    deadline?: string;
+    goalId?: string;
+    subMissions: SubMission[];
+  }) => void;
+}
+
+export const MissionModal: React.FC<MissionModalProps> = ({
+  isOpen,
+  editingMission,
+  defaultCategory = 'daily',
+  goals,
+  suggestEnabled,
+  onClose,
+  onSave,
+}) => {
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [category, setCategory] = useState<MissionCategory>(defaultCategory);
+  const [difficulty, setDifficulty] = useState<MissionDifficulty>('normal');
+  const [xpReward, setXpReward] = useState<number>(25);
+  const [customXpEdited, setCustomXpEdited] = useState(false);
+  const [attribute, setAttribute] = useState<AttributeKey>('character');
+  const [attrManuallySet, setAttrManuallySet] = useState(false);
+  const [deadline, setDeadline] = useState('');
+  const [goalId, setGoalId] = useState('');
+  const [subMissions, setSubMissions] = useState<SubMission[]>([]);
+  const [newSubTitle, setNewSubTitle] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingMission) {
+      setTitle(editingMission.title);
+      setDescription(editingMission.description);
+      setCategory(editingMission.category);
+      setDifficulty(editingMission.difficulty);
+      setXpReward(editingMission.xpReward);
+      setCustomXpEdited(editingMission.xpReward !== DIFFICULTY_XP[editingMission.difficulty]);
+      setAttribute(editingMission.attribute);
+      setAttrManuallySet(true);
+      setDeadline(editingMission.deadline || '');
+      setGoalId(editingMission.goalId || '');
+      setSubMissions(editingMission.subMissions || []);
+    } else {
+      setTitle('');
+      setDescription('');
+      setCategory(defaultCategory);
+      setDifficulty('normal');
+      setXpReward(DIFFICULTY_XP.normal);
+      setCustomXpEdited(false);
+      setAttribute('character');
+      setAttrManuallySet(false);
+      setDeadline('');
+      setGoalId('');
+      setSubMissions([]);
+    }
+    setNewSubTitle('');
+    setError('');
+  }, [isOpen, editingMission, defaultCategory]);
+
+  if (!isOpen) return null;
+
+  const suggestedAttr = suggestEnabled ? suggestAttributeForTitle(title) : null;
+
+  const handleTitleChange = (val: string) => {
+    setTitle(val);
+    if (suggestEnabled && !attrManuallySet) {
+      const hint = suggestAttributeForTitle(val);
+      if (hint) setAttribute(hint);
+    }
+  };
+
+  const handleDifficultyChange = (diff: MissionDifficulty) => {
+    setDifficulty(diff);
+    if (!customXpEdited) {
+      setXpReward(DIFFICULTY_XP[diff]);
+    }
+  };
+
+  const handleAddSub = () => {
+    const trimmed = newSubTitle.trim();
+    if (!trimmed) return;
+    setSubMissions((prev) => [
+      ...prev,
+      {
+        id: `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: trimmed,
+        completed: false,
+      },
+    ]);
+    setNewSubTitle('');
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) {
+      setError('Enter a mission title.');
+      return;
+    }
+    const safeXp = Math.max(5, Math.min(500, Math.round(xpReward || DIFFICULTY_XP[difficulty])));
+    onSave({
+      id: editingMission?.id,
+      title: trimmed,
+      description: description.trim(),
+      category,
+      difficulty,
+      xpReward: safeXp,
+      attribute,
+      deadline: deadline || undefined,
+      goalId: goalId || undefined,
+      subMissions: category === 'main' ? subMissions : [],
+    });
+    onClose();
+  };
+
+  const activeGoals = goals.filter((g) => g.status === 'active' || g.id === goalId);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4">
+      <div className="rpg-panel w-full sm:max-w-lg max-h-[90dvh] flex flex-col">
+        <div className="flex items-center justify-between px-4 py-3 border-b-2 border-[var(--rpg-ink)] bg-[var(--rpg-surface)] shrink-0">
+          <h2 className="font-display text-lg font-extrabold text-[var(--rpg-accent-hi)]">
+            {editingMission ? 'Edit Mission' : 'New Mission'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]"
+            aria-label="Close modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleSubmit}
+          className="overflow-y-auto overscroll-contain p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 space-y-4"
+        >
+          {error && (
+            <div className="rpg-panel-inner border-[var(--rpg-danger)] px-3 py-2 text-xs text-[var(--rpg-danger)]">
+              {error}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+              Title
+            </label>
+            <input
+              type="text"
+              value={title}
+              onChange={(e) => handleTitleChange(e.target.value)}
+              placeholder="e.g., Read 20 pages or Run 5km"
+              maxLength={80}
+              className="w-full min-h-[44px] rpg-panel-inner px-3 py-2 text-base sm:text-sm text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)]/60 focus:outline-none focus:border-[var(--rpg-accent)]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+              Description (Optional)
+            </label>
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Short notes..."
+              rows={2}
+              maxLength={240}
+              className="w-full rpg-panel-inner px-3 py-2 text-base sm:text-sm text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)]/60 focus:outline-none focus:border-[var(--rpg-accent)]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+              Quest Category
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {(['main', 'side', 'daily'] as MissionCategory[]).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategory(cat)}
+                  className={`min-h-[44px] px-2 text-xs font-display font-bold border-2 transition-colors ${
+                    category === cat
+                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                  }`}
+                >
+                  {CATEGORY_META[cat].shortLabel}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
+                Difficulty &amp; XP
+              </label>
+              <span className="text-[11px] text-[var(--rpg-muted)]">
+                Editable reward
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-2 mb-2.5">
+              {(['easy', 'normal', 'hard', 'epic'] as MissionDifficulty[]).map((diff) => {
+                const meta = DIFFICULTY_META[diff];
+                const active = difficulty === diff;
+                return (
+                  <button
+                    key={diff}
+                    type="button"
+                    onClick={() => handleDifficultyChange(diff)}
+                    className={`min-h-[44px] px-1.5 py-1 text-xs border-2 flex flex-col items-center justify-center ${
+                      active
+                        ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                        : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)]'
+                    }`}
+                  >
+                    <span className="font-display font-bold text-xs" style={{ color: meta.color }}>
+                      {meta.label}
+                    </span>
+                    <span className="font-pixel text-[10px] font-mono-num text-[var(--rpg-muted)]">
+                      {DIFFICULTY_XP[diff]}XP
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label className="text-xs text-[var(--rpg-muted)] shrink-0">Custom XP:</label>
+              <input
+                type="number"
+                min={5}
+                max={500}
+                step={5}
+                value={xpReward}
+                onChange={(e) => {
+                  setCustomXpEdited(true);
+                  setXpReward(Number(e.target.value));
+                }}
+                className="w-24 min-h-[42px] rpg-panel-inner px-2.5 font-mono-num text-base sm:text-sm text-[var(--rpg-gold-hi)] focus:outline-none focus:border-[var(--rpg-gold)]"
+              />
+              {customXpEdited && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomXpEdited(false);
+                    setXpReward(DIFFICULTY_XP[difficulty]);
+                  }}
+                  className="text-xs text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] underline"
+                >
+                  Reset default
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
+                  Attribute
+                </label>
+                {suggestedAttr && suggestedAttr !== attribute && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAttribute(suggestedAttr);
+                      setAttrManuallySet(true);
+                    }}
+                    className="text-[11px] text-[var(--rpg-accent-hi)] underline"
+                  >
+                    Use {ATTRIBUTE_META[suggestedAttr].label}?
+                  </button>
+                )}
+              </div>
+              <select
+                value={attribute}
+                onChange={(e) => {
+                  setAttribute(e.target.value as AttributeKey);
+                  setAttrManuallySet(true);
+                }}
+                className="w-full min-h-[44px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-accent)]"
+              >
+                {ATTRIBUTE_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {ATTRIBUTE_META[key].label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+                Deadline (Optional)
+              </label>
+              <input
+                type="date"
+                value={deadline}
+                onChange={(e) => setDeadline(e.target.value)}
+                className="w-full min-h-[44px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-accent)]"
+              />
+            </div>
+          </div>
+
+          {activeGoals.length > 0 && (
+            <div>
+              <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+                Link to Goal (Optional)
+              </label>
+              <select
+                value={goalId}
+                onChange={(e) => setGoalId(e.target.value)}
+                className="w-full min-h-[44px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-secondary)]"
+              >
+                <option value="">No linked goal</option>
+                {activeGoals.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.title} ({g.category})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {category === 'main' && (
+            <div className="rpg-panel-inner p-3 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-display text-xs font-bold text-[var(--rpg-secondary-hi)]">
+                  Sub-Missions (+{MAIN_QUEST_BONUS_XP} Bonus XP)
+                </span>
+                <span className="text-xs font-mono-num text-[var(--rpg-muted)]">
+                  {subMissions.length} steps
+                </span>
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newSubTitle}
+                  onChange={(e) => setNewSubTitle(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddSub();
+                    }
+                  }}
+                  placeholder="Add step..."
+                  className="flex-1 min-w-0 min-h-[44px] bg-[var(--rpg-bg)] border-2 border-[var(--rpg-border)] px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-secondary)]"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddSub}
+                  className="rpg-btn px-3"
+                  aria-label="Add sub-mission"
+                >
+                  <Plus className="w-4 h-4" />
+                </button>
+              </div>
+
+              {subMissions.length > 0 && (
+                <ul className="space-y-1.5 max-h-32 overflow-y-auto">
+                  {subMissions.map((sub, idx) => (
+                    <li
+                      key={sub.id}
+                      className="flex items-center justify-between gap-2 bg-[var(--rpg-surface)] border border-[var(--rpg-border)] px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="truncate text-[var(--rpg-text)]">
+                        {idx + 1}. {sub.title}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSubMissions((prev) => prev.filter((s) => s.id !== sub.id))
+                        }
+                        className="p-1 text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)]"
+                        aria-label="Remove sub-mission"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          <div className="flex items-center gap-3 pt-2">
+            <button type="button" onClick={onClose} className="rpg-btn flex-1">
+              Cancel
+            </button>
+            <button type="submit" className="rpg-btn rpg-btn-primary flex-1">
+              Save
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

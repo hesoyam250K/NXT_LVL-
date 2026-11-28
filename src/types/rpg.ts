@@ -1,0 +1,163 @@
+export type NavTab = 'home' | 'quests' | 'habits' | 'character' | 'stats';
+export type QuestsSubTab = 'missions' | 'goals' | 'calendar';
+
+export type Gender = 'male' | 'female';
+export type ArchetypeId = 'sage' | 'vanguard' | 'seeker' | 'warden' | 'sentinel' | 'envoy';
+
+export type ThemeId = 'charcoal-emerald' | 'obsidian-violet' | 'slate-gold' | 'stone-light';
+
+export type AttributeKey = 'mind' | 'body' | 'soul' | 'heart' | 'character' | 'social';
+
+export type MissionCategory = 'main' | 'side' | 'daily';
+export type MissionDifficulty = 'easy' | 'normal' | 'hard' | 'epic';
+export type MissionStatus = 'active' | 'completed' | 'missed' | 'expired' | 'abandoned';
+
+export interface SubMission {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export interface Mission {
+  id: string;
+  title: string;
+  description: string;
+  category: MissionCategory;
+  difficulty: MissionDifficulty;
+  xpReward: number;
+  attribute: AttributeKey;
+  deadline?: string; // YYYY-MM-DD
+  goalId?: string;
+  status: MissionStatus;
+  completedAt?: string;
+  closedDate?: string; // YYYY-MM-DD when completed/missed/expired/abandoned
+  xpAwarded: boolean;
+  subMissions: SubMission[];
+  bonusAwarded?: boolean;
+  createdDate: string; // YYYY-MM-DD local date
+  createdAt: string;
+}
+
+export type HabitScheduleType = 'daily' | 'weekdays' | 'weekly_target' | 'interval';
+
+export interface Habit {
+  id: string;
+  title: string;
+  description: string;
+  xpReward: number;
+  attribute: AttributeKey;
+  scheduleType: HabitScheduleType;
+  weekdays: number[]; // 0=Sun..6=Sat (for weekdays)
+  weeklyTarget: number; // e.g. 3 times per week (for weekly_target)
+  intervalDays: number; // e.g. every 2 days (for interval)
+  createdDate: string; // YYYY-MM-DD
+  createdAt: string;
+}
+
+export interface HabitLog {
+  id: string; // `${habitId}_${date}`
+  habitId: string;
+  date: string; // YYYY-MM-DD
+  completedAt: string;
+  xpAwarded: number;
+}
+
+export type GoalTerm = 'short' | 'medium' | 'long';
+export type GoalStatus = 'active' | 'completed' | 'paused';
+
+export interface Goal {
+  id: string;
+  title: string;
+  description: string;
+  term: GoalTerm;
+  category: string;
+  targetDate?: string; // YYYY-MM-DD
+  progress: number; // 0-100
+  useAutoProgress: boolean;
+  status: GoalStatus;
+  xpReward: number;
+  xpAwarded: boolean;
+  completedAt?: string;
+  createdAt: string;
+}
+
+export interface ActivityLog {
+  date: string; // YYYY-MM-DD
+  xpEarned: number;
+  missionsCompleted: number;
+  habitsCompleted: number;
+  goalsCompleted?: number;
+}
+
+export interface CharacterAttributes {
+  mind: number;
+  body: number;
+  soul: number;
+  heart: number;
+  character: number;
+  social: number;
+}
+
+export interface AppSettings {
+  theme: ThemeId;
+  soundEnabled: boolean;
+  soundVolume: number; // 0 to 100
+  dailyXpTarget: number;
+  suggestAttributes: boolean;
+  confirmDestructive: boolean;
+}
+
+export interface CharacterProfile {
+  id: 'hero';
+  onboarded: boolean;
+  name: string;
+  gender: Gender;
+  archetype: ArchetypeId;
+  activeTitle: string;
+  unlockedTitles: string[];
+  totalXp: number;
+  attributes: CharacterAttributes;
+  unlockedMilestones: number[];
+  unlockedAchievements: Record<string, string>; // id -> ISO timestamp
+  totalMissionsCompleted: number;
+  totalHabitsCompleted: number;
+  totalGoalsCompleted: number;
+  mainQuestsWithSubsCompleted: number;
+  lastProcessedDate: string; // YYYY-MM-DD for local midnight checks
+  settings: AppSettings;
+  createdAt: string;
+}
+
+export interface AppBackupPayload {
+  version: number;
+  exportedAt: string;
+  profile: CharacterProfile;
+  missions: Mission[];
+  habits: Habit[];
+  habitLogs: HabitLog[];
+  goals: Goal[];
+  activityLogs: ActivityLog[];
+}
+
+export interface RankTier {
+  name: string;
+  minLevel: number;
+  maxLevel: number;
+  color: string;
+  badgeText: string;
+}
+
+export interface AchievementDef {
+  id: string;
+  title: string;
+  rewardTitle?: string;
+  description: string;
+  icon: 'sword' | 'star' | 'flame' | 'trophy' | 'crown' | 'shield' | 'scroll' | 'gem';
+  accent: string;
+  check: (ctx: {
+    profile: CharacterProfile;
+    level: number;
+    longestStreak: number;
+    currentStreak: number;
+  }) => boolean;
+}

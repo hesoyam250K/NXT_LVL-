@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <rect width="16" height="16" fill="#11131c"/>
+  <rect x="1" y="1" width="14" height="14" fill="#1b2033"/>
+  <rect x="2" y="2" width="12" height="12" fill="#22273a"/>
+  <!-- Pixel Shield / Upward Sword Crest -->
+  <rect x="7" y="2" width="2" height="1" fill="#f5b942"/>
+  <rect x="6" y="3" width="4" height="1" fill="#f5b942"/>
+  <rect x="5" y="4" width="6" height="1" fill="#ffd970"/>
+  <rect x="7" y="5" width="2" height="5" fill="#e8e4d9"/>
+  <rect x="6" y="6" width="1" height="3" fill="#9aa3bf"/>
+  <rect x="9" y="6" width="1" height="3" fill="#4d8cf5"/>
+  <rect x="4" y="10" width="8" height="1" fill="#f5b942"/>
+  <rect x="5" y="11" width="6" height="1" fill="#b87e14"/>
+  <rect x="7" y="12" width="2" height="2" fill="#e55353"/>
+</svg>
