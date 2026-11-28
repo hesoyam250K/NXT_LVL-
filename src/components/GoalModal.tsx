@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
 import { Goal, GoalStatus, GoalTerm } from '../types/rpg';
 import { GOAL_CATEGORIES } from '../utils/progression';
+import { BottomSheetModal } from './BottomSheetModal';
+import { CustomSelect } from './CustomSelect';
+import { CustomDatePicker } from './CustomDatePicker';
 
 interface GoalModalProps {
   isOpen: boolean;
@@ -95,196 +97,173 @@ export const GoalModal: React.FC<GoalModalProps> = ({
     onClose();
   };
 
+  const categoryOptions = [
+    ...GOAL_CATEGORIES.map((c) => ({ value: c, label: c })),
+    { value: 'Custom', label: 'Custom Category...' },
+  ];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4">
-      <div className="rpg-panel w-full sm:max-w-lg max-h-[90dvh] flex flex-col">
-        <div className="flex items-center justify-between px-4 py-3 border-b-2 border-[var(--rpg-ink)] bg-[var(--rpg-surface)] shrink-0">
-          <h2 className="font-display text-lg font-extrabold text-[var(--rpg-gold-hi)]">
-            {editingGoal ? 'Edit Goal' : 'New Goal'}
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]"
-            aria-label="Close modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={editingGoal ? 'Edit Goal' : 'New Goal'}
+      titleAccentColor="var(--rpg-gold-hi)"
+      isDirty={Boolean(title.trim() || description.trim())}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && (
+          <div className="rpg-panel-inner border-[var(--rpg-danger)] px-3 py-2 text-xs text-[var(--rpg-danger)]">
+            {error}
+          </div>
+        )}
+
+        <div>
+          <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+            Goal Title
+          </label>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="e.g., Run a Half Marathon or Ship MVP"
+            maxLength={80}
+            className="w-full min-h-[44px] rpg-panel-inner px-3 py-2 text-base sm:text-sm text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)]/60 focus:outline-none focus:border-[var(--rpg-gold)]"
+          />
         </div>
 
-        <form
-          onSubmit={handleSubmit}
-          className="overflow-y-auto overscroll-contain p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-4 space-y-4"
-        >
-          {error && (
-            <div className="rpg-panel-inner border-[var(--rpg-danger)] px-3 py-2 text-xs text-[var(--rpg-danger)]">
-              {error}
-            </div>
-          )}
+        <div>
+          <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+            Description / Strategy
+          </label>
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder="Why this matters, key milestones..."
+            rows={2}
+            maxLength={240}
+            className="w-full rpg-panel-inner px-3 py-2 text-base sm:text-sm text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)]/60 focus:outline-none focus:border-[var(--rpg-gold)]"
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
+            Time Horizon
+          </label>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                { id: 'short', label: 'Short (<3mo)' },
+                { id: 'medium', label: 'Medium (3-12mo)' },
+                { id: 'long', label: 'Long (1y+)' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTerm(t.id)}
+                className={`min-h-[44px] px-2 text-xs font-display font-bold border-2 transition-colors cursor-pointer ${
+                  term === t.id
+                    ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                    : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <CustomSelect
+              label="Category"
+              value={category}
+              onChange={(val) => setCategory(val)}
+              options={categoryOptions}
+              accentColor="var(--rpg-gold)"
+            />
+            {category === 'Custom' && (
+              <input
+                type="text"
+                value={customCategory}
+                onChange={(e) => setCustomCategory(e.target.value)}
+                placeholder="Enter custom category"
+                maxLength={24}
+                className="mt-2 w-full min-h-[42px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-gold)]"
+              />
+            )}
+          </div>
 
           <div>
+            <CustomDatePicker
+              label="Target Date (Optional)"
+              value={targetDate}
+              onChange={(val) => setTargetDate(val)}
+              placeholder="Pick target date..."
+              accentColor="var(--rpg-gold)"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
             <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-              Goal Title
+              Completion XP (0–500)
             </label>
             <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g., Complete JavaScript certification"
-              maxLength={80}
-              className="w-full min-h-[44px] rpg-panel-inner px-3 py-2 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-gold)]"
+              type="number"
+              min={0}
+              max={500}
+              step={25}
+              value={xpReward}
+              onChange={(e) => setXpReward(Number(e.target.value))}
+              className="w-full min-h-[44px] rpg-panel-inner px-3 font-mono-num text-base sm:text-sm text-[var(--rpg-gold-hi)] focus:outline-none focus:border-[var(--rpg-gold)]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-              Description (Optional)
-            </label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="What reaching this goal looks like..."
-              rows={2}
-              maxLength={240}
-              className="w-full rpg-panel-inner px-3 py-2 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-gold)]"
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
+                Initial Progress
+              </label>
+              <span className="font-pixel text-xs text-[var(--rpg-gold-hi)] font-mono-num">
+                {progress}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={progress}
+              onChange={(e) => setProgress(Number(e.target.value))}
+              className="w-full accent-[var(--rpg-gold)] cursor-pointer mt-2.5"
             />
           </div>
+        </div>
 
-          <div>
-            <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-              Timeframe
-            </label>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'short', label: 'Short-Term' },
-                  { id: 'medium', label: 'Medium-Term' },
-                  { id: 'long', label: 'Long-Term' },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setTerm(t.id)}
-                  className={`min-h-[42px] px-2 text-xs font-display font-bold border-2 ${
-                    term === t.id
-                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
-          </div>
+        <div className="flex items-center gap-2 pt-1">
+          <input
+            id="useAutoProgress"
+            type="checkbox"
+            checked={useAutoProgress}
+            onChange={(e) => setUseAutoProgress(e.target.checked)}
+            className="w-4 h-4 accent-[var(--rpg-gold)] rounded-xs cursor-pointer"
+          />
+          <label htmlFor="useAutoProgress" className="text-xs text-[var(--rpg-muted)] cursor-pointer">
+            Auto-calculate progress from linked missions
+          </label>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-                Category
-              </label>
-              <select
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="w-full min-h-[44px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-gold)]"
-              >
-                {GOAL_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-                <option value="Custom">Custom...</option>
-              </select>
-              {category === 'Custom' && (
-                <input
-                  type="text"
-                  value={customCategory}
-                  onChange={(e) => setCustomCategory(e.target.value)}
-                  placeholder="Enter category"
-                  maxLength={24}
-                  className="mt-2 w-full min-h-[42px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-gold)]"
-                />
-              )}
-            </div>
-
-            <div>
-              <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-                Target Date (Optional)
-              </label>
-              <input
-                type="date"
-                value={targetDate}
-                onChange={(e) => setTargetDate(e.target.value)}
-                className="w-full min-h-[44px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-gold)]"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-                Completion XP (0–500)
-              </label>
-              <input
-                type="number"
-                min={0}
-                max={500}
-                step={25}
-                value={xpReward}
-                onChange={(e) => setXpReward(Number(e.target.value))}
-                className="w-full min-h-[44px] rpg-panel-inner px-3 font-mono-num text-base sm:text-sm text-[var(--rpg-gold-hi)] focus:outline-none focus:border-[var(--rpg-gold)]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-                Progress Tracking
-              </label>
-              <button
-                type="button"
-                onClick={() => setUseAutoProgress((prev) => !prev)}
-                className="w-full min-h-[44px] rpg-panel-inner px-3 text-xs text-left flex items-center justify-between hover:border-[var(--rpg-accent)]"
-              >
-                <span>{useAutoProgress ? 'Auto via Linked Missions' : 'Manual Slider'}</span>
-                <span className="font-pixel text-[10px] text-[var(--rpg-accent-hi)]">
-                  Switch
-                </span>
-              </button>
-            </div>
-          </div>
-
-          {!useAutoProgress && (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
-                  Progress
-                </label>
-                <span className="font-mono-num text-xs text-[var(--rpg-accent-hi)]">
-                  {progress}%
-                </span>
-              </div>
-              <input
-                type="range"
-                min={0}
-                max={100}
-                step={5}
-                value={progress}
-                onChange={(e) => setProgress(Number(e.target.value))}
-                className="w-full accent-[var(--rpg-accent)]"
-              />
-            </div>
-          )}
-
-          <div className="flex items-center gap-3 pt-2">
-            <button type="button" onClick={onClose} className="rpg-btn flex-1">
-              Cancel
-            </button>
-            <button type="submit" className="rpg-btn rpg-btn-gold flex-1">
-              Save
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <div className="flex items-center gap-3 pt-2">
+          <button type="button" onClick={onClose} className="rpg-btn flex-1">
+            Cancel
+          </button>
+          <button type="submit" className="rpg-btn rpg-btn-gold flex-1">
+            Save Goal
+          </button>
+        </div>
+      </form>
+    </BottomSheetModal>
   );
 };

@@ -65,6 +65,7 @@ import { PixelIcon } from './components/PixelSprites';
 import { ComicStar } from './components/ComicAccents';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
+import { NotificationOverlay } from './components/NotificationOverlay';
 import { LevelUpModal } from './components/LevelUpModal';
 import { MissionModal } from './components/MissionModal';
 import { HabitModal } from './components/HabitModal';
@@ -238,6 +239,10 @@ export default function App() {
       setSlideDir(nextIdx > prevIdx ? 'right' : 'left');
       setActiveTab(nextTab);
       window.scrollTo({ top: 0, behavior: 'auto' });
+      // Clear slideDir after animation completes so no permanent transform locks scrolling!
+      window.setTimeout(() => {
+        setSlideDir(null);
+      }, 220);
     },
     [activeTab]
   );
@@ -307,12 +312,12 @@ export default function App() {
       const dy = touch.clientY - state.startY;
 
       if (state.lock === 'none') {
-        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (Math.abs(dy) >= Math.abs(dx) * 0.85) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) >= Math.abs(dx) * 0.7) {
           state.lock = 'vertical';
           return;
         }
-        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        if (Math.abs(dx) > 16 && Math.abs(dx) > Math.abs(dy) * 1.5) {
           state.lock = 'horizontal';
           if (swipeContainerRef.current) {
             swipeContainerRef.current.style.transition = 'none';
@@ -1081,7 +1086,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-dvh bg-[var(--rpg-bg)] text-[var(--rpg-text)] flex flex-col overflow-x-hidden">
+    <div className="min-h-dvh bg-[var(--rpg-bg)] text-[var(--rpg-text)] flex flex-col">
       {/* Compact Top App Bar (48px + top safe area, solid flat surface) */}
       <header className="sticky top-0 z-30 pt-safe bg-[var(--rpg-surface)] border-b-2 border-[var(--rpg-ink)]">
         <div className="max-w-5xl mx-auto h-12 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-4">
@@ -1158,34 +1163,13 @@ export default function App() {
         </div>
       </header>
 
-      {/* XP Reward Toast */}
-      {xpToast && (
-        <div
-          role="status"
-          className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] right-3 sm:right-4 z-40 max-w-[calc(100vw-1.5rem)] rpg-panel px-3 py-2 border-[var(--rpg-accent)] text-xs font-pixel text-[var(--rpg-accent-hi)] flex items-center gap-1.5 animate-comic-burst"
-        >
-          <ComicStar size={12} color="var(--rpg-gold)" className="shrink-0" />
-          <span className="truncate">{xpToast}</span>
-        </div>
-      )}
-
-      {/* Achievement Unlocked Banner */}
-      {achievementBanner && (
-        <div className="fixed top-[calc(3.5rem+env(safe-area-inset-top,0px))] left-1/2 -translate-x-1/2 z-40 w-[calc(100%-1.5rem)] max-w-sm rpg-panel-gold p-3 flex items-center gap-3 animate-comic-burst">
-          <PixelIcon name="trophy" size={24} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              <ComicStar size={11} color="var(--rpg-gold)" />
-              <p className="font-pixel text-[11px] text-[var(--rpg-gold-hi)]">
-                Achievement Unlocked
-              </p>
-            </div>
-            <p className="text-xs font-semibold text-[var(--rpg-text)] truncate mt-0.5">
-              {achievementBanner.title} · {achievementBanner.description}
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Floating Notification & Toast Layer (Portaled to document.body, zero layout reflow) */}
+      <NotificationOverlay
+        toasts={xpToast ? [{ id: 'xp', message: xpToast }] : []}
+        achievement={achievementBanner}
+        onDismissToast={() => setXpToast(null)}
+        onDismissAchievement={() => setAchievementBanner(null)}
+      />
 
       {/* Main Content with Horizontal Swipe Navigation */}
       <main
@@ -1194,8 +1178,7 @@ export default function App() {
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
         onClickCapture={handleMainClickCapture}
-        style={{ touchAction: 'pan-y' }}
-        className="flex-1 w-full max-w-5xl mx-auto px-3 sm:px-5 pt-4 pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-8 overflow-x-hidden"
+        className="flex-1 min-h-0 w-full max-w-5xl mx-auto px-3 sm:px-5 pt-4 pb-[calc(5.75rem+env(safe-area-inset-bottom,0px))] md:pb-10"
       >
         <div
           ref={swipeContainerRef}

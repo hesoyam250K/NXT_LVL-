@@ -18,6 +18,7 @@ import {
 } from '../utils/progression';
 import { PixelAvatar, PixelIcon } from '../components/PixelSprites';
 import { ComicStar, HandUnderline, InkDivider } from '../components/ComicAccents';
+import { CustomSelect } from '../components/CustomSelect';
 
 interface CharacterViewProps {
   profile: CharacterProfile;
@@ -218,17 +219,14 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
           <span className="font-display text-sm font-bold text-[var(--rpg-muted)]">
             Active Title
           </span>
-          <select
-            value={profile.activeTitle}
-            onChange={(e) => onSelectTitle(e.target.value)}
-            className="w-full sm:w-auto min-h-[42px] rpg-panel-inner px-3 text-base sm:text-xs font-semibold text-[var(--rpg-gold-hi)] focus:outline-none focus:border-[var(--rpg-gold)]"
-          >
-            {profile.unlockedTitles.map((title) => (
-              <option key={title} value={title}>
-                {title}
-              </option>
-            ))}
-          </select>
+          <div className="w-full sm:w-64">
+            <CustomSelect
+              value={profile.activeTitle}
+              onChange={(val) => onSelectTitle(val)}
+              options={profile.unlockedTitles.map((t) => ({ value: t, label: t }))}
+              accentColor="var(--rpg-gold)"
+            />
+          </div>
         </div>
       </section>
 

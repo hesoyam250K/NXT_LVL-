@@ -1,0 +1,82 @@
+import React from 'react';
+import { createPortal } from 'react-dom';
+import { ComicStar } from './ComicAccents';
+import { PixelIcon } from './PixelSprites';
+
+export interface ToastItem {
+  id: string;
+  type?: 'xp' | 'success' | 'achievement' | 'info';
+  title?: string;
+  message: string;
+  icon?: string;
+}
+
+interface NotificationOverlayProps {
+  toasts: ToastItem[];
+  achievement?: {
+    id: string;
+    title: string;
+    description: string;
+  } | null;
+  onDismissToast?: (id: string) => void;
+  onDismissAchievement?: () => void;
+}
+
+export const NotificationOverlay: React.FC<NotificationOverlayProps> = ({
+  toasts,
+  achievement,
+  onDismissToast,
+  onDismissAchievement,
+}) => {
+  // If no notifications, return null
+  if (toasts.length === 0 && !achievement) return null;
+
+  return createPortal(
+    <div
+      aria-live="polite"
+      aria-atomic="true"
+      className="fixed top-0 left-0 right-0 z-50 pointer-events-none pt-[calc(0.75rem+env(safe-area-inset-top,0px))] flex flex-col items-center gap-2 px-3 sm:px-4"
+    >
+      {/* Achievement Unlocked Prominent Banner */}
+      {achievement && (
+        <div
+          role="alert"
+          onClick={onDismissAchievement}
+          className="pointer-events-auto w-full max-w-sm rpg-panel-gold p-3 flex items-center gap-3 animate-comic-burst shadow-[4px_4px_0_var(--rpg-ink)] cursor-pointer select-none"
+        >
+          <div className="shrink-0">
+            <PixelIcon name="trophy" size={26} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <ComicStar size={11} color="var(--rpg-gold)" />
+              <p className="font-pixel text-[11px] text-[var(--rpg-gold-hi)] font-bold tracking-wider">
+                ACHIEVEMENT UNLOCKED!
+              </p>
+            </div>
+            <p className="text-xs font-bold text-[var(--rpg-text)] truncate mt-0.5">
+              {achievement.title}
+            </p>
+            <p className="text-[11px] text-[var(--rpg-muted)] truncate">
+              {achievement.description}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Compact Toasts */}
+      {toasts.map((toast) => (
+        <div
+          key={toast.id}
+          role="status"
+          onClick={() => onDismissToast?.(toast.id)}
+          className="pointer-events-auto max-w-[calc(100vw-1.5rem)] rpg-panel px-3.5 py-2 border-2 border-[var(--rpg-accent)] text-xs font-pixel text-[var(--rpg-accent-hi)] flex items-center gap-2 animate-comic-burst shadow-[4px_4px_0_var(--rpg-ink)] cursor-pointer select-none"
+        >
+          <ComicStar size={13} color="var(--rpg-gold)" className="shrink-0" />
+          <span className="truncate">{toast.message}</span>
+        </div>
+      ))}
+    </div>,
+    document.body
+  );
+};

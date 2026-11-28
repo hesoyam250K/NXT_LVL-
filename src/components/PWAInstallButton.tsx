@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { BottomSheetModal } from './BottomSheetModal';
 
 export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -37,27 +38,36 @@ export const PWAInstallButton: React.FC<{ compact?: boolean }> = ({ compact = fa
           <span>Install</span>
         </button>
 
-        {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4">
-            <div className="rpg-panel w-full sm:max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-5">
-              <h3 className="font-display text-base font-extrabold text-[var(--rpg-accent-hi)]">
-                Install NXT LVL
-              </h3>
-              <ol className="mt-3 space-y-2.5 text-sm text-[var(--rpg-text)]">
-                <li>1. Tap <strong>Share</strong> in Safari&apos;s toolbar.</li>
-                <li>2. Tap <strong>Add to Home Screen</strong>.</li>
-                <li>3. Open NXT LVL from your home screen offline.</li>
-              </ol>
-              <button
-                type="button"
-                onClick={() => setShowIOSGuide(false)}
-                className="rpg-btn rpg-btn-primary mt-5 w-full"
-              >
-                Close
-              </button>
-            </div>
+        <BottomSheetModal
+          isOpen={showIOSGuide}
+          onClose={() => setShowIOSGuide(false)}
+          title="Install NXT LVL on iOS"
+          maxWidthClass="max-w-sm"
+        >
+          <div className="space-y-4">
+            <ol className="space-y-3 text-sm text-[var(--rpg-text)]">
+              <li className="flex items-start gap-2.5">
+                <span className="font-pixel text-xs text-[var(--rpg-accent-hi)] font-bold">1.</span>
+                <span>Tap the <strong>Share</strong> button in Safari&apos;s bottom toolbar (square with upward arrow).</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="font-pixel text-xs text-[var(--rpg-accent-hi)] font-bold">2.</span>
+                <span>Scroll down the share sheet and tap <strong>Add to Home Screen</strong>.</span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <span className="font-pixel text-xs text-[var(--rpg-accent-hi)] font-bold">3.</span>
+                <span>Launch NXT LVL from your home screen for full offline immersion.</span>
+              </li>
+            </ol>
+            <button
+              type="button"
+              onClick={() => setShowIOSGuide(false)}
+              className="rpg-btn rpg-btn-primary w-full mt-4"
+            >
+              Got It
+            </button>
           </div>
-        )}
+        </BottomSheetModal>
       </>
     );
   }

@@ -4,6 +4,7 @@ import { AppBackupPayload, AppSettings, ThemeId } from '../types/rpg';
 import { THEME_OPTIONS } from '../utils/progression';
 import { validateBackupPayload } from '../db/indexedDb';
 import { PWAInstallButton } from '../components/PWAInstallButton';
+import { BottomSheetModal } from '../components/BottomSheetModal';
 
 interface SettingsViewProps {
   isOpen: boolean;
@@ -77,23 +78,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-4">
-      <div className="rpg-panel w-full sm:max-w-xl max-h-[90dvh] flex flex-col">
-        <div className="flex items-center justify-between px-4 py-3 border-b-2 border-[var(--rpg-ink)] bg-[var(--rpg-surface)] shrink-0">
-          <h2 className="font-display text-lg font-extrabold text-[var(--rpg-accent-hi)]">
-            Settings &amp; Save Data
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]"
-            aria-label="Close settings"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className="overflow-y-auto overscroll-contain p-4 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-4 space-y-5">
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Settings & Save Data"
+      titleAccentColor="var(--rpg-accent-hi)"
+      maxWidthClass="max-w-xl"
+    >
+      <div className="space-y-5">
           {statusMsg && (
             <div
               className={`rpg-panel-inner px-3 py-2 text-xs font-medium ${
@@ -407,7 +399,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </section>
         </div>
-      </div>
-    </div>
-  );
-};
+      </BottomSheetModal>
+    );
+  };
