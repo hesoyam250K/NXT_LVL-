@@ -176,7 +176,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       onClose={onClose}
       title={editingMission ? 'Edit Mission' : 'New Mission'}
       titleAccentColor="var(--rpg-accent-hi)"
-      isDirty={Boolean(title.trim() || description.trim())}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (

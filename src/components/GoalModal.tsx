@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Check } from 'lucide-react';
 import { Goal, GoalStatus, GoalTerm } from '../types/rpg';
 import { GOAL_CATEGORIES } from '../utils/progression';
 import { BottomSheetModal } from './BottomSheetModal';
@@ -108,7 +109,6 @@ export const GoalModal: React.FC<GoalModalProps> = ({
       onClose={onClose}
       title={editingGoal ? 'Edit Goal' : 'New Goal'}
       titleAccentColor="var(--rpg-gold-hi)"
-      isDirty={Boolean(title.trim() || description.trim())}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
@@ -242,17 +242,28 @@ export const GoalModal: React.FC<GoalModalProps> = ({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 pt-1">
-          <input
+        <div className="pt-1">
+          <button
+            type="button"
             id="useAutoProgress"
-            type="checkbox"
-            checked={useAutoProgress}
-            onChange={(e) => setUseAutoProgress(e.target.checked)}
-            className="w-4 h-4 accent-[var(--rpg-gold)] rounded-xs cursor-pointer"
-          />
-          <label htmlFor="useAutoProgress" className="text-xs text-[var(--rpg-muted)] cursor-pointer">
-            Auto-calculate progress from linked missions
-          </label>
+            role="checkbox"
+            aria-checked={useAutoProgress}
+            onClick={() => setUseAutoProgress((prev) => !prev)}
+            className="flex items-center gap-2.5 text-left group cursor-pointer"
+          >
+            <span
+              className={`w-5 h-5 shrink-0 flex items-center justify-center border-2 transition-colors ${
+                useAutoProgress
+                  ? 'bg-[var(--rpg-gold)] border-[var(--rpg-border)] text-[var(--rpg-bg)] shadow-[2px_2px_0_var(--rpg-border)]'
+                  : 'bg-[var(--rpg-panel-alt)] border-[var(--rpg-border-soft)] text-transparent group-hover:border-[var(--rpg-gold)]'
+              }`}
+            >
+              <Check className="w-3.5 h-3.5 stroke-[3]" />
+            </span>
+            <span className="text-xs text-[var(--rpg-muted)] group-hover:text-[var(--rpg-text)] transition-colors">
+              Auto-calculate progress from linked missions
+            </span>
+          </button>
         </div>
 
         <div className="flex items-center gap-3 pt-2">

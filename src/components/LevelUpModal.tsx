@@ -20,8 +20,20 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
   onClose,
 }) => {
   const [dragY, setDragY] = useState(0);
-  const touchStartYRef = useRef(0);
-  const touchCurrentYRef = useRef(0);
+  const [isDragging, setIsDragging] = useState(false);
+  const gestureRef = useRef<{
+    active: boolean;
+    engaged: boolean;
+    startX: number;
+    startY: number;
+    lastDy: number;
+  }>({
+    active: false,
+    engaged: false,
+    startX: 0,
+    startY: 0,
+    lastDy: 0,
+  });
 
   // Background scroll locking
   useEffect(() => {
@@ -35,35 +47,88 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
     };
   }, [newLevel]);
 
+  // Reset drag state when hidden
+  useEffect(() => {
+    if (newLevel === null) {
+      setDragY(0);
+      setIsDragging(false);
+      gestureRef.current.active = false;
+      gestureRef.current.engaged = false;
+    }
+  }, [newLevel]);
+
+  // Escape key to close
+  useEffect(() => {
+    if (newLevel === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [newLevel, onClose]);
+
   if (newLevel === null) return null;
 
   const rank = getRankForLevel(newLevel);
   const milestone = MILESTONE_REWARDS.find((m) => m.level === newLevel);
 
   const handleTouchStart = (e: React.TouchEvent) => {
-    touchStartYRef.current = e.touches[0].clientY;
-    touchCurrentYRef.current = e.touches[0].clientY;
+    if (e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    gestureRef.current = {
+      active: true,
+      engaged: false,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      lastDy: 0,
+    };
   };
 
   const handleTouchMove = (e: React.TouchEvent) => {
-    const currentY = e.touches[0].clientY;
-    const deltaY = currentY - touchStartYRef.current;
-    if (deltaY > 0) {
-      touchCurrentYRef.current = currentY;
-      setDragY(deltaY);
-    } else {
-      setDragY(0);
+    const g = gestureRef.current;
+    if (!g.active || e.touches.length !== 1) return;
+
+    const touch = e.touches[0];
+    const dx = touch.clientX - g.startX;
+    const dy = touch.clientY - g.startY;
+
+    if (!g.engaged) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (dy <= 0 || Math.abs(dx) * 1.15 >= dy) {
+        g.active = false;
+        return;
+      }
+      g.engaged = true;
+      setIsDragging(true);
+    }
+
+    if (g.engaged) {
+      const clampedDy = Math.max(0, dy);
+      g.lastDy = clampedDy;
+      setDragY(clampedDy);
     }
   };
 
   const handleTouchEnd = () => {
-    const deltaY = touchCurrentYRef.current - touchStartYRef.current;
+    const g = gestureRef.current;
+    if (!g.active) return;
+
+    const wasEngaged = g.engaged;
+    const deltaY = g.lastDy;
+    g.active = false;
+    g.engaged = false;
+    setIsDragging(false);
+
+    if (!wasEngaged) return;
+
     if (deltaY > 75) {
-      setDragY(200);
-      setTimeout(() => {
+      setDragY(220);
+      window.setTimeout(() => {
         setDragY(0);
         onClose();
-      }, 100);
+      }, 110);
     } else {
       setDragY(0);
     }
@@ -84,11 +149,12 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
         style={{
           transform: dragY > 0 ? `translate3d(0, ${dragY}px, 0)` : undefined,
-          transition: dragY > 0 ? 'none' : 'transform 180ms ease',
+          transition: isDragging ? 'none' : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
-        className="rpg-panel-gold w-full sm:max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain p-5 sm:p-6 text-center animate-comic-burst rounded-t-2xl sm:rounded-sm shadow-[6px_6px_0_var(--rpg-ink)] relative"
+        className="rpg-panel-gold w-full sm:max-w-sm max-h-[92dvh] overflow-y-auto overscroll-contain touch-scroll p-5 pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] sm:p-6 text-center animate-comic-burst rounded-t-2xl sm:rounded-sm shadow-[6px_6px_0_var(--rpg-ink)] relative"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile Drag Handle */}
@@ -100,7 +166,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-3 right-3 min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]"
+          className="absolute top-3 right-3 min-h-[44px] min-w-[44px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] cursor-pointer"
           aria-label="Close modal"
         >
           <X className="w-5 h-5" />

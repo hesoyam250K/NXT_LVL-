@@ -121,7 +121,6 @@ export const HabitModal: React.FC<HabitModalProps> = ({
       onClose={onClose}
       title={editingHabit ? 'Edit Habit' : 'New Habit'}
       titleAccentColor="var(--rpg-accent-hi)"
-      isDirty={Boolean(title.trim() || description.trim())}
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {error && (
