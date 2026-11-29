@@ -1,8 +1,14 @@
-import React, { useRef, useState } from 'react';
-import { Download, Share2 } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { Check, Download, Share2 } from 'lucide-react';
 import { CharacterProfile } from '../types/rpg';
-import { ARCHETYPES, calculateLevelState, ATTRIBUTE_KEYS, ATTRIBUTE_META } from '../utils/progression';
-import { PixelAvatar } from './PixelSprites';
+import {
+  ACHIEVEMENTS,
+  ARCHETYPES,
+  ATTRIBUTE_KEYS,
+  ATTRIBUTE_META,
+  calculateLevelState,
+} from '../utils/progression';
+import { PixelAvatar, PixelIcon } from './PixelSprites';
 import { BottomSheetModal } from './BottomSheetModal';
 
 interface CardGeneratorModalProps {
@@ -22,60 +28,106 @@ export const CardGeneratorModal: React.FC<CardGeneratorModalProps> = ({
 }) => {
   const cardRef = useRef<HTMLDivElement | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [showAttributes, setShowAttributes] = useState(true);
+  const [selectedBadges, setSelectedBadges] = useState<string[]>([]);
+
+  const unlockedList = useMemo(
+    () => ACHIEVEMENTS.filter((a) => Boolean(profile.unlockedAchievements[a.id])),
+    [profile.unlockedAchievements]
+  );
+
+  const displayedBadges = useMemo(() => {
+    if (selectedBadges.length > 0) {
+      return unlockedList.filter((a) => selectedBadges.includes(a.id)).slice(0, 3);
+    }
+    return unlockedList.slice(0, 3);
+  }, [selectedBadges, unlockedList]);
 
   if (!isOpen) return null;
 
   const levelState = calculateLevelState(profile.totalXp);
   const archetype = ARCHETYPES.find((a) => a.id === profile.archetype) || ARCHETYPES[0];
 
+  const toggleBadge = (id: string) => {
+    setSelectedBadges((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) return [...prev.slice(1), id];
+      return [...prev, id];
+    });
+  };
+
+  const renderCanvas = async (): Promise<HTMLCanvasElement | null> => {
+    if (!cardRef.current) return null;
+    const html2canvasModule = await import('html2canvas');
+    const bgColor =
+      getComputedStyle(document.documentElement).getPropertyValue('--rpg-bg').trim() || '#0d0e12';
+    return html2canvasModule.default(cardRef.current, {
+      scale: 2,
+      backgroundColor: bgColor,
+      logging: false,
+      useCORS: true,
+    });
+  };
+
   const handleDownloadImage = async () => {
-    if (!cardRef.current) return;
     setExporting(true);
+    setFeedback(null);
     try {
-      // Create a clean canvas snapshot or simple data url export using html2canvas if available, or SVG data url fallback
-      const html2canvasModule = await import('html2canvas').catch(() => null);
-      if (html2canvasModule && html2canvasModule.default) {
-        const canvas = await html2canvasModule.default(cardRef.current, {
-          scale: 2,
-          backgroundColor: null,
-          logging: false,
-        });
-        const dataUrl = canvas.toDataURL('image/png');
-        const link = document.createElement('a');
-        link.download = `NXT_LVL_${profile.name.replace(/\s+/g, '_')}_Card.png`;
-        link.href = dataUrl;
-        link.click();
-      } else {
-        // Fallback alert / info
-        alert('Card view generated successfully!');
+      const canvas = await renderCanvas();
+      if (!canvas) {
+        setFeedback('Unable to generate card preview.');
+        return;
       }
+      const dataUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.download =
+        cardType === 'victory'
+          ? `NXT_LVL_Victory_${profile.name.replace(/\s+/g, '_')}.png`
+          : `NXT_LVL_${profile.name.replace(/\s+/g, '_')}_Card.png`;
+      link.href = dataUrl;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setFeedback('Card image saved as PNG.');
     } catch {
-      // fallback
+      setFeedback('Could not export card image on this browser.');
     } finally {
       setExporting(false);
     }
   };
 
   const handleNativeShare = async () => {
-    if (!cardRef.current || !navigator.share) return;
+    if (!navigator.share) return;
+    setExporting(true);
+    setFeedback(null);
     try {
-      const html2canvasModule = await import('html2canvas').catch(() => null);
-      if (html2canvasModule && html2canvasModule.default) {
-        const canvas = await html2canvasModule.default(cardRef.current, { scale: 2, backgroundColor: null });
-        canvas.toBlob(async (blob) => {
-          if (!blob) return;
-          const file = new File([blob], 'nxt_lvl_card.png', { type: 'image/png' });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              title: 'NXT LVL Character Card',
-              text: `Check out my NXT LVL RPG Character: Level ${levelState.level} ${profile.name}!`,
-              files: [file],
-            });
-          }
-        }, 'image/png');
+      const canvas = await renderCanvas();
+      if (!canvas) return;
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png')
+      );
+      if (!blob) return;
+      const file = new File([blob], 'nxt_lvl_card.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          title: 'NXT LVL Card',
+          text:
+            cardType === 'victory' && victoryData
+              ? `Defeated ${victoryData.bossName} in NXT LVL!`
+              : `Level ${levelState.level} ${profile.name} (${levelState.rank.name}) in NXT LVL!`,
+          files: [file],
+        });
+      } else {
+        await navigator.share({
+          title: 'NXT LVL',
+          text: `Level ${levelState.level} ${profile.name} (${levelState.rank.name}) · ${profile.totalXp.toLocaleString()} XP`,
+        });
       }
     } catch {
-      // User cancelled share
+      // User dismissed native share sheet
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -83,7 +135,7 @@ export const CardGeneratorModal: React.FC<CardGeneratorModalProps> = ({
     <BottomSheetModal
       isOpen={isOpen}
       onClose={onClose}
-      title={cardType === 'victory' ? 'Weekly Victory Trading Card' : 'Collectible Character Card'}
+      title={cardType === 'victory' ? 'Victory Card' : 'Character Card'}
       titleAccentColor="var(--rpg-gold-hi)"
       maxWidthClass="max-w-md"
     >
@@ -92,40 +144,46 @@ export const CardGeneratorModal: React.FC<CardGeneratorModalProps> = ({
         <div className="flex justify-center">
           <div
             ref={cardRef}
-            className="w-full max-w-[320px] p-5 rounded-lg border-4 border-[var(--rpg-gold)] bg-[var(--rpg-panel)] shadow-[6px_6px_0px_var(--rpg-ink)] space-y-4 text-[var(--rpg-text)] relative overflow-hidden"
+            className="w-full max-w-[320px] p-5 border-4 border-[var(--rpg-gold)] bg-[var(--rpg-panel)] shadow-[6px_6px_0px_var(--rpg-ink)] space-y-4 text-[var(--rpg-text)] relative overflow-hidden"
             style={{
               backgroundImage: 'radial-gradient(var(--rpg-dot) 1px, transparent 1px)',
               backgroundSize: '12px 12px',
             }}
           >
-            {/* Top Badge */}
+            {/* Top Header */}
             <div className="flex items-center justify-between border-b-2 border-[var(--rpg-border)] pb-2.5">
               <div>
-                <span className="font-pixel text-[9px] text-[var(--rpg-gold-hi)] uppercase">
-                  NXT LVL RPG CARD
+                <span className="font-pixel text-[10px] text-[var(--rpg-gold-hi)]">
+                  NXT LVL
                 </span>
                 <p className="font-display text-xs font-bold text-[var(--rpg-muted)]">
                   {levelState.rank.name}
                 </p>
               </div>
               <div className="rpg-panel-inner px-2 py-0.5 border-[var(--rpg-gold)]">
-                <span className="font-pixel text-xs text-[var(--rpg-gold-hi)]">
+                <span className="font-pixel text-xs text-[var(--rpg-gold-hi)] font-mono-num">
                   LV.{levelState.level}
                 </span>
               </div>
             </div>
 
             {cardType === 'victory' && victoryData ? (
-              <div className="text-center space-y-2 py-3">
-                <div className="inline-block p-3 border-2 border-[var(--rpg-danger)] bg-[var(--rpg-surface)]">
-                  <span className="font-pixel text-xs text-[var(--rpg-danger)]">BOSS DEFEATED</span>
+              <div className="text-center space-y-2.5 py-2">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 border-2 border-[var(--rpg-danger)] bg-[var(--rpg-surface)]">
+                  <PixelIcon name="trophy" size={16} color="var(--rpg-gold)" />
+                  <span className="font-pixel text-[11px] text-[var(--rpg-danger)]">
+                    WEEKLY BOSS DEFEATED
+                  </span>
                 </div>
                 <h3 className="font-display text-lg font-extrabold text-[var(--rpg-text)]">
                   {victoryData.bossName}
                 </h3>
                 <p className="text-xs text-[var(--rpg-muted)]">{victoryData.challengeTitle}</p>
                 <p className="font-mono-num text-sm font-bold text-[var(--rpg-gold-hi)]">
-                  +{victoryData.xpReward} XP Victory Bounty
+                  +{victoryData.xpReward} XP Earned
+                </p>
+                <p className="text-xs text-[var(--rpg-muted)] pt-1">
+                  Conquered by <strong className="text-[var(--rpg-text)]">{profile.name}</strong>
                 </p>
               </div>
             ) : (
@@ -145,37 +203,104 @@ export const CardGeneratorModal: React.FC<CardGeneratorModalProps> = ({
                   </div>
                 </div>
 
-                {/* Attributes Grid */}
-                <div className="grid grid-cols-2 gap-1.5 pt-1">
-                  {ATTRIBUTE_KEYS.map((key) => {
-                    const meta = ATTRIBUTE_META[key];
-                    const pts = profile.attributes[key] || 0;
-                    return (
-                      <div
-                        key={key}
-                        className="rpg-panel-inner px-2 py-1.5 flex items-center justify-between text-xs"
+                {showAttributes && (
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
+                    {ATTRIBUTE_KEYS.map((key) => {
+                      const meta = ATTRIBUTE_META[key];
+                      const pts = profile.attributes[key] || 0;
+                      return (
+                        <div
+                          key={key}
+                          className="rpg-panel-inner px-2 py-1.5 flex items-center justify-between text-xs"
+                        >
+                          <span className="font-semibold text-[11px]" style={{ color: meta.color }}>
+                            {meta.label}
+                          </span>
+                          <span className="font-mono-num font-bold text-[var(--rpg-text)]">{pts}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {displayedBadges.length > 0 && (
+                  <div className="pt-1 flex flex-wrap gap-1.5">
+                    {displayedBadges.map((badge) => (
+                      <span
+                        key={badge.id}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 bg-[var(--rpg-surface)] border border-[var(--rpg-border)] text-[10px] text-[var(--rpg-text)]"
                       >
-                        <span className="font-semibold text-[11px]" style={{ color: meta.color }}>
-                          {meta.label}
-                        </span>
-                        <span className="font-mono-num font-bold text-[var(--rpg-text)]">{pts}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+                        <PixelIcon name={badge.icon} size={11} color={badge.accent} />
+                        <span>{badge.title}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
             {/* Footer Watermark */}
             <div className="border-t-2 border-[var(--rpg-border)] pt-2 flex items-center justify-between text-[10px] text-[var(--rpg-muted)] font-mono-num">
-              <span>XP: {profile.totalXp.toLocaleString()}</span>
+              <span>{profile.totalXp.toLocaleString()} XP</span>
               <span className="font-pixel text-[var(--rpg-accent-hi)]">NXT LVL</span>
             </div>
           </div>
         </div>
 
+        {/* Simple Customisation */}
+        {cardType === 'character' && (
+          <div className="space-y-2.5 pt-1">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-[var(--rpg-muted)]">Include attributes</span>
+              <button
+                type="button"
+                onClick={() => setShowAttributes((v) => !v)}
+                className={`min-h-[34px] px-2.5 font-pixel text-[10px] border-2 cursor-pointer ${
+                  showAttributes
+                    ? 'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e]'
+                    : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                }`}
+              >
+                {showAttributes ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            {unlockedList.length > 0 && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-[var(--rpg-muted)]">
+                  Featured badges (up to 3):
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {unlockedList.map((ach) => {
+                    const active = displayedBadges.some((b) => b.id === ach.id);
+                    return (
+                      <button
+                        key={ach.id}
+                        type="button"
+                        onClick={() => toggleBadge(ach.id)}
+                        className={`min-h-[34px] px-2.5 inline-flex items-center gap-1.5 text-[11px] border-2 cursor-pointer ${
+                          active
+                            ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] text-[var(--rpg-text)]'
+                            : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                        }`}
+                      >
+                        {active && <Check className="w-3 h-3 text-[var(--rpg-gold)]" />}
+                        <span>{ach.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {feedback && (
+          <p className="text-xs text-center font-medium text-[var(--rpg-accent-hi)]">{feedback}</p>
+        )}
+
         {/* Action Buttons */}
-        <div className="flex gap-2.5 pt-2">
+        <div className="flex gap-2.5 pt-1">
           <button
             type="button"
             disabled={exporting}
@@ -183,11 +308,12 @@ export const CardGeneratorModal: React.FC<CardGeneratorModalProps> = ({
             className="rpg-btn rpg-btn-primary flex-1"
           >
             <Download className="w-4 h-4" />
-            <span>Download Card</span>
+            <span>{exporting ? 'Saving...' : 'Download PNG'}</span>
           </button>
           {typeof navigator !== 'undefined' && 'share' in navigator && (
             <button
               type="button"
+              disabled={exporting}
               onClick={() => void handleNativeShare()}
               className="rpg-btn rpg-btn-gold flex-1"
             >

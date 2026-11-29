@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Download, Edit2, Settings } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Download, Edit2, Settings } from 'lucide-react';
 import {
   ActivityLog,
   ArchetypeId,
@@ -17,7 +17,7 @@ import {
   RANK_TIERS,
 } from '../utils/progression';
 import { PixelAvatar, PixelIcon } from '../components/PixelSprites';
-import { ComicStar, HandUnderline, InkDivider } from '../components/ComicAccents';
+import { ComicStar, HandUnderline } from '../components/ComicAccents';
 import { CustomSelect } from '../components/CustomSelect';
 
 interface CharacterViewProps {
@@ -44,6 +44,11 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(profile.name);
 
+  // Progressive disclosure toggles
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [showBadges, setShowBadges] = useState(false);
+  const [showRanks, setShowRanks] = useState(false);
+
   const levelState = calculateLevelState(profile.totalXp);
   const { longestStreak } = calculateStreaks(activityLogs);
   const bestDayXp = activityLogs.reduce((max, a) => Math.max(max, a.xpEarned), 0);
@@ -64,35 +69,23 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Quick Access Actions: Settings & Card Export */}
+      {/* Quick Access Actions */}
       <div className="grid grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onClick={onOpenSettings}
-          className="rpg-btn w-full"
-        >
+        <button type="button" onClick={onOpenSettings} className="rpg-btn w-full">
           <Settings className="w-4 h-4 text-[var(--rpg-accent-hi)]" />
           <span>Settings &amp; Theme</span>
         </button>
-        <button
-          type="button"
-          onClick={onOpenCard}
-          className="rpg-btn rpg-btn-gold w-full"
-        >
+        <button type="button" onClick={onOpenCard} className="rpg-btn rpg-btn-gold w-full">
           <Download className="w-4 h-4" />
           <span>Export Card</span>
         </button>
       </div>
 
-      {/* Character Profile Plate */}
+      {/* Character Identity Plate */}
       <section className="notebook-entry p-4 sm:p-5 space-y-4">
         <div className="flex items-start gap-3.5 sm:gap-4">
           <div className="border-2 border-[var(--rpg-ink)] shadow-[3px_3px_0_var(--rpg-ink)] bg-[var(--rpg-panel-inner)] p-1 shrink-0">
-            <PixelAvatar
-              archetype={profile.archetype}
-              gender={profile.gender}
-              size={76}
-            />
+            <PixelAvatar archetype={profile.archetype} gender={profile.gender} size={72} />
           </div>
 
           <div className="min-w-0 flex-1">
@@ -158,19 +151,17 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
           </div>
         </div>
 
-        {/* Arcade Segmented XP Bar */}
+        {/* Single EXP Bar */}
         <div>
           <div className="flex items-center justify-between text-xs font-mono-num text-[var(--rpg-muted)] mb-1">
-            <span className="font-pixel text-[10px] text-[var(--rpg-accent-hi)]">
-              CHARACTER EXP
-            </span>
+            <span className="font-pixel text-[10px] text-[var(--rpg-accent-hi)]">LEVEL EXP</span>
             <span>
               {levelState.isMaxLevel
                 ? 'MAX LEVEL (100)'
                 : `${levelState.currentLevelXp} / ${levelState.nextLevelRequiredXp} XP (${levelState.progressPercent}%)`}
             </span>
           </div>
-          <div className="rpg-bar-track h-4 w-full">
+          <div className="rpg-bar-track h-3.5 w-full">
             <div
               className="h-full bg-[var(--rpg-accent)] rpg-bar-segments transition-[width] duration-300"
               style={{ width: `${levelState.progressPercent}%` }}
@@ -178,67 +169,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
           </div>
         </div>
 
-        <InkDivider accent="var(--rpg-accent)" />
-
-        {/* Identity Controls: Gender & Archetype (Zero gameplay bonuses) */}
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <p className="font-display text-sm font-bold text-[var(--rpg-text)]">
-                Identity &amp; Archetype
-              </p>
-              <p className="text-[11px] text-[var(--rpg-muted)]">
-                Cosmetic appearance only — no stat or XP bonuses.
-              </p>
-            </div>
-            <div className="flex gap-1.5">
-              {(['male', 'female'] as Gender[]).map((g) => (
-                <button
-                  key={g}
-                  type="button"
-                  onClick={() => onSelectGender(g)}
-                  className={`min-h-[40px] px-3 text-xs font-display font-bold border-2 capitalize transition-colors ${
-                    profile.gender === g
-                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
-                  }`}
-                >
-                  {g}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {ARCHETYPES.map((arch) => {
-              const selected = profile.archetype === arch.id;
-              return (
-                <button
-                  key={arch.id}
-                  type="button"
-                  onClick={() => onSelectArchetype(arch.id)}
-                  className={`min-h-[58px] p-2.5 border-2 text-left transition-colors ${
-                    selected
-                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] hover:border-[var(--rpg-border-hi)]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-1">
-                    <p className="font-display font-bold text-sm" style={{ color: arch.color }}>
-                      {arch.name}
-                    </p>
-                    {selected && <ComicStar size={12} color="var(--rpg-accent)" />}
-                  </div>
-                  <p className="text-[11px] text-[var(--rpg-muted)] truncate mt-0.5">
-                    {arch.identity}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Title Selection */}
+        {/* Active Title Selector */}
         <div className="pt-3 border-t-2 border-[var(--rpg-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <span className="font-display text-sm font-bold text-[var(--rpg-muted)]">
             Active Title
@@ -258,11 +189,11 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
       <section className="notebook-entry p-4 sm:p-5 space-y-3">
         <div>
           <h2 className="font-display text-lg font-extrabold text-[var(--rpg-text)]">
-            Character Attributes
+            6 Attributes
           </h2>
-          <HandUnderline color="var(--rpg-secondary)" className="w-28" />
+          <HandUnderline color="var(--rpg-secondary)" className="w-24" />
           <p className="text-xs text-[var(--rpg-muted)] mt-1">
-            Each attribute levels up independently every 10 points earned from quests and habits.
+            Earn points from quests &amp; habits. Every 10 points raises an attribute level.
           </p>
         </div>
 
@@ -291,7 +222,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
                   </span>
                 </div>
 
-                <div className="rpg-bar-track h-3.5 w-full">
+                <div className="rpg-bar-track h-3 w-full">
                   <div
                     className="h-full rpg-bar-segments transition-[width] duration-300"
                     style={{ width: `${attrState.percent}%`, backgroundColor: meta.color }}
@@ -310,54 +241,139 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
         </div>
       </section>
 
-      <InkDivider accent="var(--rpg-gold)" />
+      {/* Collapsible Customize Look & Archetype */}
+      <section className="notebook-entry p-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowCustomize((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showCustomize}
+        >
+          <div>
+            <h2 className="font-display text-base font-extrabold text-[var(--rpg-text)]">
+              Customize Look &amp; Archetype
+            </h2>
+            <p className="text-xs text-[var(--rpg-muted)] capitalize">
+              {profile.gender} · {currentArch.name} (visual only)
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showCustomize ? 'Hide' : 'Change'}</span>
+            {showCustomize ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
 
-      {/* Personal Records & Rank Ladder */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="notebook-entry p-4 space-y-3">
+        {showCustomize && (
+          <div className="space-y-3 pt-3 border-t-2 border-[var(--rpg-border)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-[var(--rpg-muted)]">
+                Visual style only — no stat or XP bonuses.
+              </p>
+              <div className="flex gap-1.5">
+                {(['male', 'female'] as Gender[]).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => onSelectGender(g)}
+                    className={`min-h-[40px] px-3 text-xs font-display font-bold border-2 capitalize transition-colors ${
+                      profile.gender === g
+                        ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                        : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+              {ARCHETYPES.map((arch) => {
+                const selected = profile.archetype === arch.id;
+                return (
+                  <button
+                    key={arch.id}
+                    type="button"
+                    onClick={() => onSelectArchetype(arch.id)}
+                    className={`min-h-[58px] p-2.5 border-2 text-left transition-colors ${
+                      selected
+                        ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                        : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] hover:border-[var(--rpg-border-hi)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="font-display font-bold text-sm" style={{ color: arch.color }}>
+                        {arch.name}
+                      </p>
+                      {selected && <ComicStar size={12} color="var(--rpg-accent)" />}
+                    </div>
+                    <p className="text-[11px] text-[var(--rpg-muted)] truncate mt-0.5">
+                      {arch.identity}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Badges & Records */}
+      <section className="notebook-entry p-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowBadges((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showBadges}
+        >
           <div>
             <div className="flex items-center gap-2">
               <ComicStar size={14} color="var(--rpg-gold)" />
               <h2 className="font-display text-base font-extrabold text-[var(--rpg-gold-hi)]">
-                Personal Records &amp; Badges
+                Badges &amp; Milestones
               </h2>
             </div>
-            <HandUnderline color="var(--rpg-gold)" className="w-24" />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <div className="rpg-panel-inner p-3">
-              <p className="text-[var(--rpg-muted)]">Longest Streak</p>
-              <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-danger)]">
-                {longestStreak} days
-              </p>
-            </div>
-            <div className="rpg-panel-inner p-3">
-              <p className="text-[var(--rpg-muted)]">Best Day XP</p>
-              <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-gold-hi)]">
-                +{bestDayXp} XP
-              </p>
-            </div>
-            <div className="rpg-panel-inner p-3">
-              <p className="text-[var(--rpg-muted)]">Missions Done</p>
-              <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-text)]">
-                {profile.totalMissionsCompleted}
-              </p>
-            </div>
-            <div className="rpg-panel-inner p-3">
-              <p className="text-[var(--rpg-muted)]">Goals Reached</p>
-              <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-accent-hi)]">
-                {profile.totalGoalsCompleted}
-              </p>
-            </div>
-          </div>
-
-          <div className="pt-2">
-            <p className="font-display text-xs font-bold text-[var(--rpg-muted)] mb-2">
-              Collectible Badges ({unlockedAchCount}/{ACHIEVEMENTS.length})
+            <p className="text-xs text-[var(--rpg-muted)] font-mono-num mt-0.5">
+              {unlockedAchCount}/{ACHIEVEMENTS.length} earned · Best streak {longestStreak}d
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              {ACHIEVEMENTS.slice(0, 6).map((ach) => {
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showBadges ? 'Hide' : 'View'}</span>
+            {showBadges ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+
+        {showBadges && (
+          <div className="space-y-3 pt-3 border-t-2 border-[var(--rpg-border)]">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+              <div className="rpg-panel-inner p-3">
+                <p className="text-[var(--rpg-muted)]">Longest Streak</p>
+                <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-danger)]">
+                  {longestStreak} days
+                </p>
+              </div>
+              <div className="rpg-panel-inner p-3">
+                <p className="text-[var(--rpg-muted)]">Best Day XP</p>
+                <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-gold-hi)]">
+                  +{bestDayXp} XP
+                </p>
+              </div>
+              <div className="rpg-panel-inner p-3">
+                <p className="text-[var(--rpg-muted)]">Quests Done</p>
+                <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-text)]">
+                  {profile.totalMissionsCompleted}
+                </p>
+              </div>
+              <div className="rpg-panel-inner p-3">
+                <p className="text-[var(--rpg-muted)]">Goals Reached</p>
+                <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-accent-hi)]">
+                  {profile.totalGoalsCompleted}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {ACHIEVEMENTS.map((ach) => {
                 const unlocked = Boolean(profile.unlockedAchievements[ach.id]);
                 return (
                   <div
@@ -381,17 +397,33 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
               })}
             </div>
           </div>
-        </section>
+        )}
+      </section>
 
-        <section className="notebook-entry p-4 space-y-3">
+      {/* Collapsible Rank Ladder */}
+      <section className="notebook-entry p-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowRanks((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showRanks}
+        >
           <div>
             <h2 className="font-display text-base font-extrabold text-[var(--rpg-secondary-hi)]">
-              Rank Progression
+              Rank Ladder
             </h2>
-            <HandUnderline color="var(--rpg-secondary)" className="w-24" />
+            <p className="text-xs text-[var(--rpg-muted)]">
+              Current rank: <strong style={{ color: levelState.rank.color }}>{levelState.rank.name}</strong> (Lv. {levelState.rank.minLevel}–{levelState.rank.maxLevel})
+            </p>
           </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showRanks ? 'Hide' : 'View'}</span>
+            {showRanks ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
 
-          <ul className="space-y-2">
+        {showRanks && (
+          <ul className="space-y-2 pt-3 border-t-2 border-[var(--rpg-border)]">
             {RANK_TIERS.map((tier) => {
               const unlocked = levelState.level >= tier.minLevel;
               const isCurrent = levelState.rank.name === tier.name;
@@ -422,8 +454,8 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
               );
             })}
           </ul>
-        </section>
-      </div>
+        )}
+      </section>
     </div>
   );
 };

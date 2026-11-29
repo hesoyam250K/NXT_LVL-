@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Star, Trash2 } from 'lucide-react';
 import {
   AttributeKey,
   Goal,
@@ -38,6 +38,7 @@ interface MissionModalProps {
     attribute: AttributeKey;
     deadline?: string;
     goalId?: string;
+    isPriority?: boolean;
     subMissions: SubMission[];
   }) => void;
 }
@@ -61,6 +62,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
   const [attrManuallySet, setAttrManuallySet] = useState(false);
   const [deadline, setDeadline] = useState('');
   const [goalId, setGoalId] = useState('');
+  const [isPriority, setIsPriority] = useState(false);
   const [subMissions, setSubMissions] = useState<SubMission[]>([]);
   const [newSubTitle, setNewSubTitle] = useState('');
   const [error, setError] = useState('');
@@ -78,6 +80,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setAttrManuallySet(true);
       setDeadline(editingMission.deadline || '');
       setGoalId(editingMission.goalId || '');
+      setIsPriority(Boolean(editingMission.isPriority));
       setSubMissions(editingMission.subMissions || []);
     } else {
       setTitle('');
@@ -90,6 +93,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setAttrManuallySet(false);
       setDeadline('');
       setGoalId('');
+      setIsPriority(false);
       setSubMissions([]);
     }
     setNewSubTitle('');
@@ -147,6 +151,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       attribute,
       deadline: deadline || undefined,
       goalId: goalId || undefined,
+      isPriority,
       subMissions: category === 'main' ? subMissions : [],
     });
     onClose();
@@ -351,6 +356,43 @@ export const MissionModal: React.FC<MissionModalProps> = ({
             />
           </div>
         )}
+
+        <div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isPriority}
+            onClick={() => setIsPriority((prev) => !prev)}
+            className={`w-full min-h-[44px] px-3 py-2 border-2 flex items-center justify-between gap-3 text-left transition-colors cursor-pointer ${
+              isPriority
+                ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)]'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Star
+                className={`w-4 h-4 shrink-0 ${
+                  isPriority ? 'text-[var(--rpg-gold-hi)] fill-[var(--rpg-gold)]' : 'text-[var(--rpg-muted)]'
+                }`}
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-display font-bold text-[var(--rpg-text)]">
+                  Pin as Priority Quest
+                </p>
+                <p className="text-[11px] text-[var(--rpg-muted)] truncate">
+                  Spotlight this mission in your Top 3 on Home
+                </p>
+              </div>
+            </div>
+            <span
+              className={`font-pixel text-[10px] shrink-0 ${
+                isPriority ? 'text-[var(--rpg-gold-hi)]' : 'text-[var(--rpg-muted)]'
+              }`}
+            >
+              {isPriority ? 'PINNED' : 'OFF'}
+            </span>
+          </button>
+        </div>
 
         {category === 'main' && (
           <div className="rpg-panel-inner p-3 space-y-2.5">

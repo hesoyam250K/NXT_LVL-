@@ -1,11 +1,12 @@
 import { WeeklyBoss } from '../types/rpg';
+import { addDays, diffDays, getStartOfWeekKey, getTodayKey, parseDateKey } from './date';
 
 export const WEEKLY_BOSS_CATALOG: WeeklyBoss[] = [
   {
     id: 'chronos',
     name: 'The Chronic Procrastinator',
     title: 'Lord of Tomorrow',
-    description: 'A shadowy spectre that whispers "do it later" and drains your daily momentum.',
+    description: 'Whispers "do it later" to drain your daily momentum.',
     maxHealth: 150,
     rewardXp: 150,
     rewardTitle: 'The Prompt',
@@ -14,7 +15,7 @@ export const WEEKLY_BOSS_CATALOG: WeeklyBoss[] = [
     id: 'inertia',
     name: 'The Iron Titan of Inertia',
     title: 'The Unmoving Mountain',
-    description: 'A massive golem made of inertia and comfort zones guarding your true potential.',
+    description: 'A stone golem guarding comfort zones and stalled routines.',
     maxHealth: 200,
     rewardXp: 200,
     rewardTitle: 'The Relentless',
@@ -23,7 +24,7 @@ export const WEEKLY_BOSS_CATALOG: WeeklyBoss[] = [
     id: 'siren',
     name: 'The Siren of Distraction',
     title: 'Master of Endless Feeds',
-    description: 'A hypnotic entity luring adventurers into infinite scrolls and lost hours.',
+    description: 'Lures focus away into lost hours and unfinished quests.',
     maxHealth: 175,
     rewardXp: 175,
     rewardTitle: 'The Focused',
@@ -32,23 +33,41 @@ export const WEEKLY_BOSS_CATALOG: WeeklyBoss[] = [
     id: 'burnout',
     name: 'The Fog of Burnout',
     title: 'Vapour of Exhaustion',
-    description: 'A heavy mist clouding clarity and sapping the fire of ambition.',
+    description: 'A heavy mist clouding clarity — defeated through steady, balanced progress.',
     maxHealth: 160,
     rewardXp: 160,
     rewardTitle: 'The Resilient',
   },
 ];
 
-export function getWeekKey(dateStr: string = new Date().toISOString().slice(0, 10)): string {
-  const d = new Date(dateStr);
+export const BOSS_DAMAGE_PER_COMPLETION = 15;
+
+/**
+ * Returns local calendar week key (based on Monday start of week, YYYY-MM-DD).
+ * Using local dates prevents UTC midnight boundary shifts.
+ */
+export function getWeekKey(dateStr: string = getTodayKey()): string {
+  const weekStart = getStartOfWeekKey(dateStr);
+  const d = parseDateKey(weekStart);
   const year = d.getFullYear();
   const startOfYear = new Date(year, 0, 1);
   const days = Math.floor((d.getTime() - startOfYear.getTime()) / (24 * 60 * 60 * 1000));
-  const weekNumber = Math.ceil((days + startOfYear.getDay() + 1) / 7);
+  const weekNumber = Math.max(1, Math.floor(days / 7) + 1);
   return `${year}-W${String(weekNumber).padStart(2, '0')}`;
 }
 
-export function getCurrentWeeklyBoss(dateStr: string = new Date().toISOString().slice(0, 10)): WeeklyBoss {
+export function getWeekCycleBounds(dateStr: string = getTodayKey()): {
+  weekStart: string;
+  weekEnd: string;
+  daysRemaining: number;
+} {
+  const weekStart = getStartOfWeekKey(dateStr);
+  const weekEnd = addDays(weekStart, 6);
+  const daysRemaining = Math.max(0, diffDays(dateStr, weekEnd));
+  return { weekStart, weekEnd, daysRemaining };
+}
+
+export function getCurrentWeeklyBoss(dateStr: string = getTodayKey()): WeeklyBoss {
   const weekKey = getWeekKey(dateStr);
   let hash = 0;
   for (let i = 0; i < weekKey.length; i++) {

@@ -1,5 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { RotateCcw } from 'lucide-react';
 import { ComicStar } from './ComicAccents';
 import { PixelIcon } from './PixelSprites';
 
@@ -9,6 +10,8 @@ export interface ToastItem {
   title?: string;
   message: string;
   icon?: string;
+  undoLabel?: string;
+  onUndo?: () => void;
 }
 
 interface NotificationOverlayProps {
@@ -28,7 +31,6 @@ export const NotificationOverlay: React.FC<NotificationOverlayProps> = ({
   onDismissToast,
   onDismissAchievement,
 }) => {
-  // If no notifications, return null
   if (toasts.length === 0 && !achievement) return null;
 
   return createPortal(
@@ -51,7 +53,7 @@ export const NotificationOverlay: React.FC<NotificationOverlayProps> = ({
             <div className="flex items-center gap-1.5">
               <ComicStar size={11} color="var(--rpg-gold)" />
               <p className="font-pixel text-[11px] text-[var(--rpg-gold-hi)] font-bold tracking-wider">
-                ACHIEVEMENT UNLOCKED!
+                ACHIEVEMENT UNLOCKED
               </p>
             </div>
             <p className="text-xs font-bold text-[var(--rpg-text)] truncate mt-0.5">
@@ -64,16 +66,30 @@ export const NotificationOverlay: React.FC<NotificationOverlayProps> = ({
         </div>
       )}
 
-      {/* Floating Compact Toasts */}
+      {/* Floating Compact Toasts with optional one-tap Undo */}
       {toasts.map((toast) => (
         <div
           key={toast.id}
           role="status"
           onClick={() => onDismissToast?.(toast.id)}
-          className="pointer-events-auto max-w-[calc(100vw-1.5rem)] rpg-panel px-3.5 py-2 border-2 border-[var(--rpg-accent)] text-xs font-pixel text-[var(--rpg-accent-hi)] flex items-center gap-2 animate-comic-burst shadow-[4px_4px_0_var(--rpg-ink)] cursor-pointer select-none"
+          className="pointer-events-auto max-w-[calc(100vw-1.5rem)] rpg-panel px-3.5 py-2 border-2 border-[var(--rpg-accent)] text-xs font-pixel text-[var(--rpg-accent-hi)] flex items-center gap-2.5 animate-comic-burst shadow-[4px_4px_0_var(--rpg-ink)] cursor-pointer select-none"
         >
           <ComicStar size={13} color="var(--rpg-gold)" className="shrink-0" />
           <span className="truncate">{toast.message}</span>
+          {toast.onUndo && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                toast.onUndo?.();
+                onDismissToast?.(toast.id);
+              }}
+              className="ml-1 px-2 py-0.5 bg-[var(--rpg-panel-inner)] border border-[var(--rpg-border-hi)] text-[var(--rpg-text)] hover:border-[var(--rpg-gold)] inline-flex items-center gap-1 text-[10px] shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="w-3 h-3" />
+              <span>{toast.undoLabel || 'Undo'}</span>
+            </button>
+          )}
         </div>
       ))}
     </div>,

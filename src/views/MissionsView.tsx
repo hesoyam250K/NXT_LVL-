@@ -5,11 +5,14 @@ import {
   ChevronUp,
   Edit2,
   Flag,
+  MoreHorizontal,
   Plus,
   RotateCcw,
+  Star,
   Trash2,
 } from 'lucide-react';
 import { Goal, Mission, MissionCategory } from '../types/rpg';
+import { formatShortDate, getTodayKey } from '../utils/date';
 import {
   ATTRIBUTE_META,
   CATEGORY_META,
@@ -17,7 +20,7 @@ import {
   MAIN_QUEST_BONUS_XP,
 } from '../utils/progression';
 import { PixelIcon } from '../components/PixelSprites';
-import { ComicStar, HandUnderline } from '../components/ComicAccents';
+import { HandUnderline } from '../components/ComicAccents';
 
 interface MissionsViewProps {
   missions: Mission[];
@@ -28,6 +31,8 @@ interface MissionsViewProps {
   onAbandonMission: (missionId: string) => void;
   onRequeueDailyMission: (mission: Mission) => void;
   onToggleMission: (missionId: string) => void;
+  onUndoMission: (missionId: string) => void;
+  onTogglePriority: (missionId: string) => void;
   onToggleSubMission: (missionId: string, subId: string) => void;
 }
 
@@ -40,14 +45,18 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
   onAbandonMission,
   onRequeueDailyMission,
   onToggleMission,
+  onUndoMission,
+  onTogglePriority,
   onToggleSubMission,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<'all' | MissionCategory>('all');
   const [statusFilter, setStatusFilter] = useState<'active' | 'history'>('active');
-  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [expandedSubIds, setExpandedSubIds] = useState<Record<string, boolean>>({});
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmAbandonId, setConfirmAbandonId] = useState<string | null>(null);
 
+  const today = getTodayKey();
   const goalMap = new Map(goals.map((g) => [g.id, g.title]));
 
   const filtered = missions.filter((m) => {
@@ -60,8 +69,8 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
   const activeCount = missions.filter((m) => m.status === 'active').length;
   const historyCount = missions.filter((m) => m.status !== 'active').length;
 
-  const toggleExpand = (id: string) => {
-    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  const toggleSubExpand = (id: string) => {
+    setExpandedSubIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   return (
@@ -69,11 +78,11 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
       <div className="flex items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-xl font-extrabold text-[var(--rpg-text)]">
-            Quest Log
+            Quests
           </h2>
-          <HandUnderline color="var(--rpg-accent)" className="w-24" />
+          <HandUnderline color="var(--rpg-accent)" className="w-20" />
           <p className="text-xs text-[var(--rpg-muted)] mt-0.5">
-            {activeCount} active · {historyCount} in history
+            {activeCount} active · {historyCount} past
           </p>
         </div>
 
@@ -83,12 +92,12 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
           className="rpg-btn rpg-btn-primary shrink-0"
         >
           <Plus className="w-4 h-4 shrink-0" />
-          <span>New Mission</span>
+          <span>New Quest</span>
         </button>
       </div>
 
       {/* Category & Status Filters */}
-      <div className="rpg-panel p-2.5 space-y-2">
+      <div className="rpg-panel p-2 space-y-2">
         <div className="grid grid-cols-4 gap-1.5">
           {(
             [
@@ -102,7 +111,7 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setCategoryFilter(tab.id)}
-              className={`min-h-[42px] px-1.5 sm:px-2 text-xs font-display font-bold border-2 transition-colors ${
+              className={`min-h-[40px] px-1.5 sm:px-2 text-xs font-display font-bold border-2 transition-colors cursor-pointer ${
                 categoryFilter === tab.id
                   ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
                   : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
@@ -117,7 +126,7 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
           <button
             type="button"
             onClick={() => setStatusFilter('active')}
-            className={`min-h-[40px] text-xs font-semibold border-2 ${
+            className={`min-h-[38px] text-xs font-semibold border-2 cursor-pointer ${
               statusFilter === 'active'
                 ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-text)]'
                 : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
@@ -136,7 +145,7 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
           <button
             type="button"
             onClick={() => setStatusFilter('history')}
-            className={`min-h-[40px] text-xs font-semibold border-2 ${
+            className={`min-h-[38px] text-xs font-semibold border-2 cursor-pointer ${
               statusFilter === 'history'
                 ? 'bg-[var(--rpg-surface)] border-[var(--rpg-secondary)] text-[var(--rpg-text)]'
                 : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
@@ -159,12 +168,12 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
       {filtered.length === 0 ? (
         <div className="notebook-entry p-6 text-center space-y-3">
           <div className="flex justify-center">
-            <PixelIcon name="scroll" size={32} />
+            <PixelIcon name="scroll" size={30} />
           </div>
           <p className="text-sm text-[var(--rpg-muted)]">
             {statusFilter === 'active'
-              ? 'No active missions here. Add a mission to earn XP.'
-              : 'No completed, missed, expired, or abandoned missions yet.'}
+              ? 'No active quests here. Create one to start earning XP.'
+              : 'No completed or past quests yet.'}
           </p>
           {statusFilter === 'active' && (
             <button
@@ -173,7 +182,7 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
               className="rpg-btn rpg-btn-primary"
             >
               <Plus className="w-4 h-4" />
-              <span>Create Mission</span>
+              <span>Create Quest</span>
             </button>
           )}
         </div>
@@ -184,25 +193,26 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
             const attr = ATTRIBUTE_META[mission.attribute];
             const hasSubs = mission.category === 'main' && mission.subMissions.length > 0;
             const subsDone = mission.subMissions.filter((s) => s.completed).length;
-            const isExpanded = expandedIds[mission.id] ?? true;
+            const isSubExpanded = expandedSubIds[mission.id] ?? false;
             const linkedGoalTitle = mission.goalId ? goalMap.get(mission.goalId) : undefined;
             const isActive = mission.status === 'active';
-            const isMain = mission.category === 'main';
+            const isMenuOpen = openMenuId === mission.id;
+            const canUndoToday = mission.status === 'completed' && mission.closedDate === today;
 
             return (
               <li
                 key={mission.id}
                 className={`notebook-entry p-4 transition-opacity ${
-                  !isActive ? 'opacity-80' : ''
-                } ${isMain && isActive ? 'border-[var(--rpg-gold)]' : ''}`}
+                  !isActive ? 'opacity-85' : ''
+                } ${mission.isPriority && isActive ? 'border-[var(--rpg-gold)]' : ''}`}
               >
                 <div className="flex items-start gap-3">
                   {isActive ? (
                     <button
                       type="button"
                       onClick={() => onToggleMission(mission.id)}
-                      aria-label="Complete mission"
-                      className="min-h-[44px] min-w-[44px] -ml-1 -mt-1 flex items-center justify-center shrink-0"
+                      aria-label="Complete quest"
+                      className="min-h-[44px] min-w-[44px] -ml-1 -mt-1 flex items-center justify-center shrink-0 cursor-pointer"
                     >
                       <span className="w-7 h-7 border-2 border-[var(--rpg-border-hi)] bg-[var(--rpg-bg)] hover:border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)] flex items-center justify-center transition-colors" />
                     </button>
@@ -225,11 +235,10 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                   )}
 
                   <div className="flex-1 min-w-0">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {isMain && <ComicStar size={13} color="var(--rpg-gold)" className="shrink-0" />}
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
                         <h3
-                          className={`font-display text-base font-bold ${
+                          className={`font-display text-base font-bold leading-snug ${
                             mission.status === 'completed'
                               ? 'line-through text-[var(--rpg-muted)]'
                               : 'text-[var(--rpg-text)]'
@@ -238,10 +247,35 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                           {mission.title}
                         </h3>
                       </div>
-                      <span className="font-pixel text-xs text-[var(--rpg-gold-hi)] font-mono-num shrink-0">
-                        +{mission.xpReward}XP
-                        {hasSubs ? ` (+${MAIN_QUEST_BONUS_XP})` : ''}
-                      </span>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="font-pixel text-xs text-[var(--rpg-gold-hi)] font-mono-num">
+                          +{mission.xpReward}XP
+                          {hasSubs ? ` (+${MAIN_QUEST_BONUS_XP})` : ''}
+                        </span>
+
+                        {isActive && (
+                          <button
+                            type="button"
+                            onClick={() => onTogglePriority(mission.id)}
+                            aria-label={
+                              mission.isPriority ? 'Unpin priority quest' : 'Pin as priority quest'
+                            }
+                            title={
+                              mission.isPriority ? 'Pinned to Home Priorities' : 'Pin to Home Priorities'
+                            }
+                            className="min-h-[36px] min-w-[36px] -mr-1 flex items-center justify-center cursor-pointer"
+                          >
+                            <Star
+                              className={`w-4 h-4 transition-colors ${
+                                mission.isPriority
+                                  ? 'text-[var(--rpg-gold-hi)] fill-[var(--rpg-gold)]'
+                                  : 'text-[var(--rpg-muted)] hover:text-[var(--rpg-gold)]'
+                              }`}
+                            />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     {mission.description && (
@@ -250,30 +284,24 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                       </p>
                     )}
 
-                    <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--rpg-muted)]">
+                    <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--rpg-muted)]">
                       <span className="font-semibold text-[var(--rpg-text)]">
                         {CATEGORY_META[mission.category].label}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span className="font-semibold" style={{ color: diff.color }}>
-                        {diff.label}
-                      </span>
+                      <span style={{ color: diff.color }}>{diff.label}</span>
                       <span aria-hidden="true">·</span>
-                      <span style={{ color: attr.color }}>
-                        +{diff.attrPts} {attr.label}
-                      </span>
+                      <span style={{ color: attr.color }}>{attr.label}</span>
                       {mission.deadline && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-mono-num">Due {mission.deadline}</span>
+                          <span className="font-mono-num">Due {formatShortDate(mission.deadline)}</span>
                         </>
                       )}
                       {linkedGoalTitle && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="text-[var(--rpg-gold)]">
-                            Goal: {linkedGoalTitle}
-                          </span>
+                          <span className="text-[var(--rpg-gold)]">Goal: {linkedGoalTitle}</span>
                         </>
                       )}
                       {!isActive && (
@@ -287,30 +315,31 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                             }`}
                           >
                             {mission.status}
-                            {mission.closedDate ? ` (${mission.closedDate})` : ''}
+                            {mission.closedDate ? ` (${formatShortDate(mission.closedDate)})` : ''}
                           </span>
                         </>
                       )}
                     </div>
 
+                    {/* Collapsible Sub-Quests */}
                     {hasSubs && (
-                      <div className="mt-3 rpg-panel-inner p-2.5">
+                      <div className="mt-2.5 pt-2 border-t border-[var(--rpg-border)]">
                         <button
                           type="button"
-                          onClick={() => toggleExpand(mission.id)}
-                          className="w-full flex items-center justify-between text-xs text-[var(--rpg-secondary-hi)] font-display font-bold py-1"
+                          onClick={() => toggleSubExpand(mission.id)}
+                          className="w-full flex items-center justify-between text-xs text-[var(--rpg-secondary-hi)] font-display font-bold py-1 cursor-pointer"
                         >
                           <span>
-                            Quest Steps ({subsDone}/{mission.subMissions.length})
+                            Steps ({subsDone}/{mission.subMissions.length})
                           </span>
-                          {isExpanded ? (
+                          {isSubExpanded ? (
                             <ChevronUp className="w-4 h-4" />
                           ) : (
                             <ChevronDown className="w-4 h-4" />
                           )}
                         </button>
 
-                        {isExpanded && (
+                        {isSubExpanded && (
                           <ul className="mt-2 space-y-1.5">
                             {mission.subMissions.map((sub) => (
                               <li key={sub.id}>
@@ -318,7 +347,7 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                                   type="button"
                                   disabled={!isActive}
                                   onClick={() => onToggleSubMission(mission.id, sub.id)}
-                                  className="w-full min-h-[42px] px-2.5 py-1.5 flex items-center gap-2.5 text-left bg-[var(--rpg-surface)] border border-[var(--rpg-border)] text-xs disabled:opacity-70"
+                                  className="w-full min-h-[40px] px-2.5 py-1.5 flex items-center gap-2.5 text-left bg-[var(--rpg-panel-inner)] border border-[var(--rpg-border)] text-xs disabled:opacity-70 cursor-pointer"
                                 >
                                   <span
                                     className={`w-4 h-4 shrink-0 border flex items-center justify-center ${
@@ -346,35 +375,79 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                       </div>
                     )}
 
-                    {/* Action Row */}
-                    <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-                      {isActive && (
-                        <>
+                    {/* Compact Actions Row with Progressive Disclosure */}
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {canUndoToday && (
+                          <button
+                            type="button"
+                            onClick={() => onUndoMission(mission.id)}
+                            className="min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--rpg-gold-hi)] border border-[var(--rpg-gold)] bg-[var(--rpg-panel-inner)] cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Undo</span>
+                          </button>
+                        )}
+                        {!isActive && mission.category === 'daily' && (
+                          <button
+                            type="button"
+                            onClick={() => onRequeueDailyMission(mission)}
+                            className="min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--rpg-accent-hi)] border border-[var(--rpg-accent)] bg-[var(--rpg-panel-inner)] cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Do Again Today</span>
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        {isActive && (
                           <button
                             type="button"
                             onClick={() => onEditMission(mission)}
-                            className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] border-2 border-[var(--rpg-border)] bg-[var(--rpg-panel-inner)]"
+                            className="min-h-[36px] px-2.5 inline-flex items-center gap-1 text-xs font-medium text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] cursor-pointer"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                             <span>Edit</span>
                           </button>
+                        )}
 
-                          {confirmAbandonId === mission.id ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenMenuId(isMenuOpen ? null : mission.id);
+                            setConfirmAbandonId(null);
+                            setConfirmDeleteId(null);
+                          }}
+                          aria-label="More quest actions"
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] cursor-pointer"
+                        >
+                          <MoreHorizontal className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Expanded Secondary Actions */}
+                    {isMenuOpen && (
+                      <div className="mt-2 pt-2 border-t border-[var(--rpg-border)] flex flex-wrap items-center justify-end gap-2">
+                        {isActive &&
+                          (confirmAbandonId === mission.id ? (
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
                                 onClick={() => {
                                   onAbandonMission(mission.id);
                                   setConfirmAbandonId(null);
+                                  setOpenMenuId(null);
                                 }}
-                                className="min-h-[40px] px-3 text-xs bg-[var(--rpg-gold)] text-[#141008] font-bold border-2 border-[var(--rpg-ink)]"
+                                className="min-h-[36px] px-3 text-xs bg-[var(--rpg-gold)] text-[#141008] font-bold border-2 border-[var(--rpg-ink)] cursor-pointer"
                               >
-                                Abandon
+                                Confirm Abandon
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setConfirmAbandonId(null)}
-                                className="min-h-[40px] px-3 text-xs bg-[var(--rpg-panel-inner)] text-[var(--rpg-muted)] border-2 border-[var(--rpg-border)]"
+                                className="min-h-[36px] px-2.5 text-xs bg-[var(--rpg-panel-inner)] text-[var(--rpg-muted)] border border-[var(--rpg-border)] cursor-pointer"
                               >
                                 Cancel
                               </button>
@@ -383,57 +456,46 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmAbandonId(mission.id)}
-                              className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--rpg-muted)] hover:text-[var(--rpg-gold)] border-2 border-[var(--rpg-border)] bg-[var(--rpg-panel-inner)]"
+                              className="min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs text-[var(--rpg-muted)] hover:text-[var(--rpg-gold)] border border-[var(--rpg-border)] bg-[var(--rpg-panel-inner)] cursor-pointer"
                             >
                               <Flag className="w-3.5 h-3.5" />
                               <span>Abandon</span>
                             </button>
-                          )}
-                        </>
-                      )}
+                          ))}
 
-                      {!isActive && mission.category === 'daily' && (
-                        <button
-                          type="button"
-                          onClick={() => onRequeueDailyMission(mission)}
-                          className="min-h-[40px] px-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--rpg-accent-hi)] border-2 border-[var(--rpg-accent)] bg-[var(--rpg-panel-inner)]"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Add for Today</span>
-                        </button>
-                      )}
-
-                      {confirmDeleteId === mission.id ? (
-                        <div className="flex items-center gap-1.5">
+                        {confirmDeleteId === mission.id ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onDeleteMission(mission.id);
+                                setConfirmDeleteId(null);
+                                setOpenMenuId(null);
+                              }}
+                              className="min-h-[36px] px-3 text-xs bg-[var(--rpg-danger)] text-white font-bold border-2 border-[var(--rpg-ink)] cursor-pointer"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="min-h-[36px] px-2.5 text-xs bg-[var(--rpg-panel-inner)] text-[var(--rpg-muted)] border border-[var(--rpg-border)] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
                           <button
                             type="button"
-                            onClick={() => {
-                              onDeleteMission(mission.id);
-                              setConfirmDeleteId(null);
-                            }}
-                            className="min-h-[40px] px-3 text-xs bg-[var(--rpg-danger)] text-white font-bold border-2 border-[var(--rpg-ink)]"
+                            onClick={() => setConfirmDeleteId(mission.id)}
+                            className="min-h-[36px] px-2.5 inline-flex items-center gap-1.5 text-xs text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] border border-[var(--rpg-border)] bg-[var(--rpg-panel-inner)] cursor-pointer"
                           >
-                            Confirm
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>Delete</span>
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(null)}
-                            className="min-h-[40px] px-3 text-xs bg-[var(--rpg-panel-inner)] text-[var(--rpg-muted)] border-2 border-[var(--rpg-border)]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(mission.id)}
-                          className="min-h-[40px] min-w-[40px] px-2.5 inline-flex items-center justify-center gap-1.5 text-xs text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] border-2 border-[var(--rpg-border)] bg-[var(--rpg-panel-inner)]"
-                          aria-label="Delete mission"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </li>

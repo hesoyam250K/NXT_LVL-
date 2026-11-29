@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -28,7 +29,7 @@ import {
   calculateStreaks,
 } from '../utils/progression';
 import { PixelIcon } from '../components/PixelSprites';
-import { ComicStar, HandUnderline, InkDivider } from '../components/ComicAccents';
+import { ComicStar, HandUnderline } from '../components/ComicAccents';
 
 interface StatsViewProps {
   profile: CharacterProfile;
@@ -48,6 +49,13 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const today = getTodayKey();
   const levelState = calculateLevelState(profile.totalXp);
   const { currentStreak, longestStreak } = calculateStreaks(activityLogs, today);
+
+  // Progressive disclosure toggles — charts open by default, deep history collapsed
+  const [showCharts, setShowCharts] = useState(true);
+  const [showHeatmap, setShowHeatmap] = useState(false);
+  const [showRecords, setShowRecords] = useState(false);
+  const [showAchievements, setShowAchievements] = useState(false);
+  const [selectedTile, setSelectedTile] = useState<string | null>(null);
 
   const activityMap = new Map<string, ActivityLog>();
   for (const log of activityLogs) {
@@ -87,9 +95,8 @@ export const StatsView: React.FC<StatsViewProps> = ({
   const habitCompletionRate =
     totalScheduled > 0 ? Math.round((totalCompleted / totalScheduled) * 100) : 0;
 
-  // Monthly Activity Heatmap (last 35 days)
+  // 35-Day Activity Heatmap
   const last35Days = getLastNDays(35, today);
-  const [selectedTile, setSelectedTile] = useState<string | null>(null);
   const selectedTileLog = selectedTile ? activityMap.get(selectedTile) : null;
 
   // Attribute Radar Data
@@ -118,15 +125,15 @@ export const StatsView: React.FC<StatsViewProps> = ({
     <div className="space-y-4">
       <div>
         <h1 className="font-display text-xl font-extrabold text-[var(--rpg-text)]">
-          Statistics &amp; Records
+          Stats
         </h1>
-        <HandUnderline color="var(--rpg-accent)" className="w-32" />
+        <HandUnderline color="var(--rpg-accent)" className="w-16" />
         <p className="text-xs text-[var(--rpg-muted)] mt-0.5">
-          Personal progress, activity charts, and arcade badges
+          Your progress, weekly trends, and earned badges
         </p>
       </div>
 
-      {/* KPI Grid */}
+      {/* Overview KPI Grid */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="rpg-panel p-3.5">
           <p className="text-[11px] font-medium text-[var(--rpg-muted)]">Total XP</p>
@@ -134,320 +141,386 @@ export const StatsView: React.FC<StatsViewProps> = ({
             {profile.totalXp.toLocaleString()}
           </p>
           <p className="text-[11px] text-[var(--rpg-muted)]">
-            Level {levelState.level} · {levelState.rank.name}
+            Lv. {levelState.level} · {levelState.rank.name}
           </p>
         </div>
 
         <div className="rpg-panel p-3.5">
-          <p className="text-[11px] font-medium text-[var(--rpg-muted)]">Weekly XP</p>
+          <p className="text-[11px] font-medium text-[var(--rpg-muted)]">This Week</p>
           <p className="mt-1 font-mono-num text-xl font-bold text-[var(--rpg-accent-hi)]">
-            +{weeklyXpTotal.toLocaleString()}
+            +{weeklyXpTotal.toLocaleString()} XP
           </p>
           <p className="text-[11px] text-[var(--rpg-muted)]">Last 7 days</p>
         </div>
 
         <div className="rpg-panel p-3.5">
-          <p className="text-[11px] font-medium text-[var(--rpg-muted)]">Completed</p>
+          <p className="text-[11px] font-medium text-[var(--rpg-muted)]">Quests Done</p>
           <p className="mt-1 font-mono-num text-xl font-bold text-[var(--rpg-text)]">
             {profile.totalMissionsCompleted}
           </p>
-          <p className="text-[11px] text-[var(--rpg-muted)]">
+          <p className="text-[11px] text-[var(--rpg-muted)] font-mono-num">
             {profile.totalHabitsCompleted} habits · {completedGoalsCount} goals
           </p>
         </div>
 
         <div className="rpg-panel p-3.5">
-          <p className="text-[11px] font-medium text-[var(--rpg-muted)]">Habit Rate</p>
+          <p className="text-[11px] font-medium text-[var(--rpg-muted)]">Consistency</p>
           <p className="mt-1 font-mono-num text-xl font-bold text-[var(--rpg-secondary-hi)]">
             {habitCompletionRate}%
           </p>
-          <p className="text-[11px] text-[var(--rpg-muted)]">
+          <p className="text-[11px] text-[var(--rpg-muted)] font-mono-num">
             Streak: {currentStreak}d (best {longestStreak}d)
           </p>
         </div>
       </section>
 
-      {/* Personal Records */}
+      {/* Collapsible Charts: Weekly XP + 6 Attributes */}
       <section className="notebook-entry p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <ComicStar size={14} color="var(--rpg-gold)" />
-          <h2 className="font-display text-base font-extrabold text-[var(--rpg-gold-hi)]">
-            Personal Records
-          </h2>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-          <div className="rpg-panel-inner p-3">
-            <p className="text-[var(--rpg-muted)]">Best Day XP</p>
-            <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-gold-hi)]">
-              +{bestDayLog?.xpEarned || 0} XP
-            </p>
-            <p className="text-[10px] text-[var(--rpg-muted)]">
-              {bestDayLog ? formatShortDate(bestDayLog.date) : 'No record yet'}
-            </p>
-          </div>
-          <div className="rpg-panel-inner p-3">
-            <p className="text-[var(--rpg-muted)]">Longest Streak</p>
-            <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-danger)]">
-              {longestStreak} days
-            </p>
-            <p className="text-[10px] text-[var(--rpg-muted)]">Current: {currentStreak}d</p>
-          </div>
-          <div className="rpg-panel-inner p-3">
-            <p className="text-[var(--rpg-muted)]">Most Missions / Day</p>
-            <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-accent-hi)]">
-              {mostMissionsDay}
-            </p>
-            <p className="text-[10px] text-[var(--rpg-muted)]">Single-day peak</p>
-          </div>
-          <div className="rpg-panel-inner p-3">
-            <p className="text-[var(--rpg-muted)]">Top Attribute</p>
-            <p
-              className="mt-1 font-display font-bold text-base"
-              style={{ color: ATTRIBUTE_META[highestAttr].color }}
-            >
-              {ATTRIBUTE_META[highestAttr].label}
-            </p>
-            <p className="text-[10px] font-mono-num text-[var(--rpg-muted)]">
-              {profile.attributes[highestAttr] || 0} pts
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="rpg-panel p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-[var(--rpg-accent-hi)]">
-              Weekly XP
-            </h2>
-            <span className="font-pixel text-xs text-[var(--rpg-muted)] font-mono-num">
-              {weeklyXpTotal} XP
-            </span>
-          </div>
-
-          <div className="h-52 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={weeklyData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
-                <CartesianGrid stroke="var(--rpg-border)" strokeDasharray="3 3" vertical={false} />
-                <XAxis
-                  dataKey="day"
-                  tick={{ fill: 'var(--rpg-muted)', fontSize: 11, fontFamily: 'Silkscreen' }}
-                  axisLine={{ stroke: 'var(--rpg-border-hi)' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fill: 'var(--rpg-muted)', fontSize: 11, fontFamily: 'Plus Jakarta Sans' }}
-                  axisLine={{ stroke: 'var(--rpg-border-hi)' }}
-                  tickLine={false}
-                />
-                <Tooltip
-                  cursor={{ fill: 'rgba(16, 185, 129, 0.12)' }}
-                  contentStyle={{
-                    backgroundColor: 'var(--rpg-panel-inner)',
-                    border: '2px solid var(--rpg-ink)',
-                    boxShadow: '3px 3px 0px var(--rpg-ink)',
-                    borderRadius: '2px',
-                    color: 'var(--rpg-text)',
-                    fontSize: '12px',
-                  }}
-                  formatter={(value: unknown) => [`${value} XP`, 'Earned']}
-                  labelFormatter={(_, payload) => {
-                    const row = payload?.[0]?.payload as { date?: string } | undefined;
-                    return row?.date ? formatShortDate(row.date) : '';
-                  }}
-                />
-                <Bar dataKey="xp" fill="var(--rpg-accent)" maxBarSize={32} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-
-        <section className="rpg-panel p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-base font-bold text-[var(--rpg-secondary-hi)]">
-              Attribute Progression
-            </h2>
-            <span className="font-pixel text-[11px] text-[var(--rpg-muted)]">6 CORE</span>
-          </div>
-
-          <div className="h-52 sm:h-56 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <RadarChart
-                cx="50%"
-                cy="50%"
-                outerRadius="62%"
-                margin={{ top: 8, right: 20, bottom: 8, left: 20 }}
-                data={radarData}
-              >
-                <PolarGrid stroke="var(--rpg-border)" />
-                <PolarAngleAxis
-                  dataKey="attr"
-                  tick={{ fill: 'var(--rpg-muted)', fontSize: 10, fontFamily: 'Silkscreen' }}
-                />
-                <Radar
-                  name="Points"
-                  dataKey="value"
-                  stroke="var(--rpg-secondary)"
-                  strokeWidth={2}
-                  fill="var(--rpg-secondary)"
-                  fillOpacity={0.32}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'var(--rpg-panel-inner)',
-                    border: '2px solid var(--rpg-ink)',
-                    boxShadow: '3px 3px 0px var(--rpg-ink)',
-                    borderRadius: '2px',
-                    color: 'var(--rpg-text)',
-                    fontSize: '12px',
-                  }}
-                />
-              </RadarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-      </div>
-
-      <InkDivider accent="var(--rpg-accent)" />
-
-      {/* 35-Day Activity Heatmap */}
-      <section className="notebook-entry p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setShowCharts((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showCharts}
+        >
           <div>
-            <h2 className="font-display text-base font-bold text-[var(--rpg-accent-hi)]">
-              35-Day Activity Journal
+            <h2 className="font-display text-base font-extrabold text-[var(--rpg-text)]">
+              Weekly XP &amp; Attributes
             </h2>
-            <p className="text-[11px] text-[var(--rpg-muted)]">
-              Tap a day tile to inspect logged XP
+            <p className="text-xs text-[var(--rpg-muted)]">
+              7-day XP breakdown and 6-attribute balance
             </p>
           </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showCharts ? 'Hide' : 'Show'}</span>
+            {showCharts ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
 
-          <div className="flex items-center gap-1.5 text-[10px] text-[var(--rpg-muted)]">
-            <span>Less</span>
-            <span className="w-3 h-3 bg-[var(--rpg-panel-inner)] border border-[var(--rpg-border)]" />
-            <span className="w-3 h-3 bg-[var(--rpg-accent-dark)] border border-[var(--rpg-ink)]" />
-            <span className="w-3 h-3 bg-[var(--rpg-accent)] border border-[var(--rpg-ink)]" />
-            <span className="w-3 h-3 bg-[var(--rpg-gold)] border border-[var(--rpg-ink)]" />
-            <span>More</span>
-          </div>
-        </div>
+        {showCharts && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t-2 border-[var(--rpg-border)]">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-sm font-bold text-[var(--rpg-accent-hi)]">
+                  Weekly XP
+                </h3>
+                <span className="font-pixel text-xs text-[var(--rpg-muted)] font-mono-num">
+                  +{weeklyXpTotal} XP
+                </span>
+              </div>
 
-        <div className="grid grid-cols-7 gap-1.5">
-          {last35Days.map((dateKey) => {
-            const log = activityMap.get(dateKey);
-            const xp = log?.xpEarned || 0;
-            const isSelected = selectedTile === dateKey;
+              <div className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={weeklyData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                    <CartesianGrid stroke="var(--rpg-border)" strokeDasharray="3 3" vertical={false} />
+                    <XAxis
+                      dataKey="day"
+                      tick={{ fill: 'var(--rpg-muted)', fontSize: 11, fontFamily: 'Silkscreen' }}
+                      axisLine={{ stroke: 'var(--rpg-border-hi)' }}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      allowDecimals={false}
+                      tick={{ fill: 'var(--rpg-muted)', fontSize: 11, fontFamily: 'Plus Jakarta Sans' }}
+                      axisLine={{ stroke: 'var(--rpg-border-hi)' }}
+                      tickLine={false}
+                    />
+                    <Tooltip
+                      cursor={{ fill: 'rgba(16, 185, 129, 0.12)' }}
+                      contentStyle={{
+                        backgroundColor: 'var(--rpg-panel-inner)',
+                        border: '2px solid var(--rpg-ink)',
+                        boxShadow: '3px 3px 0px var(--rpg-ink)',
+                        borderRadius: '2px',
+                        color: 'var(--rpg-text)',
+                        fontSize: '12px',
+                      }}
+                      formatter={(value: unknown) => [`${value} XP`, 'Earned']}
+                      labelFormatter={(_, payload) => {
+                        const row = payload?.[0]?.payload as { date?: string } | undefined;
+                        return row?.date ? formatShortDate(row.date) : '';
+                      }}
+                    />
+                    <Bar dataKey="xp" fill="var(--rpg-accent)" maxBarSize={32} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
 
-            let tileStyle =
-              'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]';
-            if (xp >= 100) {
-              tileStyle =
-                'bg-[var(--rpg-gold)] border-[var(--rpg-ink)] text-[#141008] font-bold';
-            } else if (xp >= 40) {
-              tileStyle =
-                'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e] font-bold';
-            } else if (xp > 0) {
-              tileStyle =
-                'bg-[var(--rpg-accent-dark)] border-[var(--rpg-ink)] text-white';
-            }
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-sm font-bold text-[var(--rpg-secondary-hi)]">
+                  6 Attributes
+                </h3>
+                <span className="font-pixel text-[11px] text-[var(--rpg-muted)]">BALANCE</span>
+              </div>
 
-            return (
-              <button
-                key={dateKey}
-                type="button"
-                onClick={() => setSelectedTile(isSelected ? null : dateKey)}
-                className={`h-9 border-2 font-mono-num text-[11px] flex items-center justify-center transition-transform ${tileStyle} ${
-                  isSelected
-                    ? 'shadow-[2px_2px_0_var(--rpg-ink)] -translate-y-0.5 ring-2 ring-[var(--rpg-text)]'
-                    : ''
-                }`}
-              >
-                {Number(dateKey.split('-')[2])}
-              </button>
-            );
-          })}
-        </div>
-
-        {selectedTile && (
-          <div className="rpg-panel-inner px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span className="font-semibold text-[var(--rpg-text)]">
-              {formatShortDate(selectedTile)}
-            </span>
-            <span className="font-mono-num text-[var(--rpg-muted)]">
-              +{selectedTileLog?.xpEarned || 0} XP · {selectedTileLog?.missionsCompleted || 0} missions ·{' '}
-              {selectedTileLog?.habitsCompleted || 0} habits
-            </span>
+              <div className="h-52 sm:h-56 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <RadarChart
+                    cx="50%"
+                    cy="50%"
+                    outerRadius="62%"
+                    margin={{ top: 8, right: 20, bottom: 8, left: 20 }}
+                    data={radarData}
+                  >
+                    <PolarGrid stroke="var(--rpg-border)" />
+                    <PolarAngleAxis
+                      dataKey="attr"
+                      tick={{ fill: 'var(--rpg-muted)', fontSize: 10, fontFamily: 'Silkscreen' }}
+                    />
+                    <Radar
+                      name="Points"
+                      dataKey="value"
+                      stroke="var(--rpg-secondary)"
+                      strokeWidth={2}
+                      fill="var(--rpg-secondary)"
+                      fillOpacity={0.32}
+                    />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: 'var(--rpg-panel-inner)',
+                        border: '2px solid var(--rpg-ink)',
+                        boxShadow: '3px 3px 0px var(--rpg-ink)',
+                        borderRadius: '2px',
+                        color: 'var(--rpg-text)',
+                        fontSize: '12px',
+                      }}
+                    />
+                  </RadarChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
           </div>
         )}
       </section>
 
-      {/* Collectible Arcade Achievements */}
+      {/* Collapsible 35-Day Activity Heatmap */}
       <section className="notebook-entry p-4 space-y-3">
-        <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => setShowHeatmap((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showHeatmap}
+        >
           <div>
-            <h2 className="font-display text-lg font-extrabold text-[var(--rpg-text)]">
-              Arcade Badges &amp; Achievements
+            <h2 className="font-display text-base font-bold text-[var(--rpg-accent-hi)]">
+              35-Day Activity
             </h2>
-            <HandUnderline color="var(--rpg-gold)" className="w-28" />
+            <p className="text-xs text-[var(--rpg-muted)]">
+              Tap to inspect daily XP over the past 5 weeks
+            </p>
           </div>
-          <span className="font-pixel text-xs text-[var(--rpg-gold-hi)] font-mono-num">
-            {unlockedCount}/{ACHIEVEMENTS.length}
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showHeatmap ? 'Hide' : 'Open'}</span>
+            {showHeatmap ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
           </span>
-        </div>
+        </button>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {ACHIEVEMENTS.map((ach) => {
-            const unlockedAt = profile.unlockedAchievements[ach.id];
-            const isUnlocked = Boolean(unlockedAt);
+        {showHeatmap && (
+          <div className="space-y-3 pt-2 border-t-2 border-[var(--rpg-border)]">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--rpg-muted)]">
+              <span>Tap any day tile to see XP details</span>
+              <div className="flex items-center gap-1.5 text-[10px]">
+                <span>Less</span>
+                <span className="w-3 h-3 bg-[var(--rpg-panel-inner)] border border-[var(--rpg-border)]" />
+                <span className="w-3 h-3 bg-[var(--rpg-accent-dark)] border border-[var(--rpg-ink)]" />
+                <span className="w-3 h-3 bg-[var(--rpg-accent)] border border-[var(--rpg-ink)]" />
+                <span className="w-3 h-3 bg-[var(--rpg-gold)] border border-[var(--rpg-ink)]" />
+                <span>More</span>
+              </div>
+            </div>
 
-            return (
-              <div
-                key={ach.id}
-                className={`p-3 border-2 flex items-start gap-3 ${
-                  isUnlocked
-                    ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] shadow-[3px_3px_0_var(--rpg-ink)]'
-                    : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] opacity-60'
-                }`}
+            <div className="grid grid-cols-7 gap-1.5">
+              {last35Days.map((dateKey) => {
+                const log = activityMap.get(dateKey);
+                const xp = log?.xpEarned || 0;
+                const isSelected = selectedTile === dateKey;
+
+                let tileStyle =
+                  'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]';
+                if (xp >= 100) {
+                  tileStyle =
+                    'bg-[var(--rpg-gold)] border-[var(--rpg-ink)] text-[#141008] font-bold';
+                } else if (xp >= 40) {
+                  tileStyle =
+                    'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e] font-bold';
+                } else if (xp > 0) {
+                  tileStyle =
+                    'bg-[var(--rpg-accent-dark)] border-[var(--rpg-ink)] text-white';
+                }
+
+                return (
+                  <button
+                    key={dateKey}
+                    type="button"
+                    onClick={() => setSelectedTile(isSelected ? null : dateKey)}
+                    className={`h-9 border-2 font-mono-num text-[11px] flex items-center justify-center transition-transform ${tileStyle} ${
+                      isSelected
+                        ? 'shadow-[2px_2px_0_var(--rpg-ink)] -translate-y-0.5 ring-2 ring-[var(--rpg-text)]'
+                        : ''
+                    }`}
+                  >
+                    {Number(dateKey.split('-')[2])}
+                  </button>
+                );
+              })}
+            </div>
+
+            {selectedTile && (
+              <div className="rpg-panel-inner px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-semibold text-[var(--rpg-text)]">
+                  {formatShortDate(selectedTile)}
+                </span>
+                <span className="font-mono-num text-[var(--rpg-muted)]">
+                  +{selectedTileLog?.xpEarned || 0} XP · {selectedTileLog?.missionsCompleted || 0} quests ·{' '}
+                  {selectedTileLog?.habitsCompleted || 0} habits
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Personal Records */}
+      <section className="notebook-entry p-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowRecords((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showRecords}
+        >
+          <div>
+            <div className="flex items-center gap-2">
+              <ComicStar size={14} color="var(--rpg-gold)" />
+              <h2 className="font-display text-base font-extrabold text-[var(--rpg-gold-hi)]">
+                Personal Records
+              </h2>
+            </div>
+            <p className="text-xs text-[var(--rpg-muted)] mt-0.5 font-mono-num">
+              Best day +{bestDayLog?.xpEarned || 0} XP · Top {ATTRIBUTE_META[highestAttr].label}
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showRecords ? 'Hide' : 'View'}</span>
+            {showRecords ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+
+        {showRecords && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs pt-2 border-t-2 border-[var(--rpg-border)]">
+            <div className="rpg-panel-inner p-3">
+              <p className="text-[var(--rpg-muted)]">Best Day XP</p>
+              <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-gold-hi)]">
+                +{bestDayLog?.xpEarned || 0} XP
+              </p>
+              <p className="text-[10px] text-[var(--rpg-muted)]">
+                {bestDayLog ? formatShortDate(bestDayLog.date) : 'No record yet'}
+              </p>
+            </div>
+            <div className="rpg-panel-inner p-3">
+              <p className="text-[var(--rpg-muted)]">Longest Streak</p>
+              <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-danger)]">
+                {longestStreak} days
+              </p>
+              <p className="text-[10px] text-[var(--rpg-muted)]">Current: {currentStreak}d</p>
+            </div>
+            <div className="rpg-panel-inner p-3">
+              <p className="text-[var(--rpg-muted)]">Most Quests / Day</p>
+              <p className="mt-1 font-mono-num text-base font-bold text-[var(--rpg-accent-hi)]">
+                {mostMissionsDay}
+              </p>
+              <p className="text-[10px] text-[var(--rpg-muted)]">Single-day peak</p>
+            </div>
+            <div className="rpg-panel-inner p-3">
+              <p className="text-[var(--rpg-muted)]">Top Attribute</p>
+              <p
+                className="mt-1 font-display font-bold text-base"
+                style={{ color: ATTRIBUTE_META[highestAttr].color }}
               >
+                {ATTRIBUTE_META[highestAttr].label}
+              </p>
+              <p className="text-[10px] font-mono-num text-[var(--rpg-muted)]">
+                {profile.attributes[highestAttr] || 0} pts
+              </p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Collapsible Achievements */}
+      <section className="notebook-entry p-4 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowAchievements((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showAchievements}
+        >
+          <div>
+            <h2 className="font-display text-base font-extrabold text-[var(--rpg-text)]">
+              Achievements
+            </h2>
+            <p className="text-xs text-[var(--rpg-muted)] font-mono-num">
+              {unlockedCount} of {ACHIEVEMENTS.length} badges earned
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showAchievements ? 'Hide' : 'View All'}</span>
+            {showAchievements ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+
+        {showAchievements && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t-2 border-[var(--rpg-border)]">
+            {ACHIEVEMENTS.map((ach) => {
+              const unlockedAt = profile.unlockedAchievements[ach.id];
+              const isUnlocked = Boolean(unlockedAt);
+
+              return (
                 <div
-                  className={`p-2 border-2 shrink-0 ${
+                  key={ach.id}
+                  className={`p-3 border-2 flex items-start gap-3 ${
                     isUnlocked
-                      ? 'bg-[var(--rpg-panel)] border-[var(--rpg-ink)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                      : 'bg-[var(--rpg-bg)] border-[var(--rpg-border)]'
+                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] shadow-[3px_3px_0_var(--rpg-ink)]'
+                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] opacity-60'
                   }`}
                 >
-                  <PixelIcon
-                    name={isUnlocked ? ach.icon : 'lock'}
-                    size={22}
-                    color={isUnlocked ? ach.accent : undefined}
-                  />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-display text-sm font-bold text-[var(--rpg-text)] truncate">
-                      {ach.title}
-                    </h3>
-                    {isUnlocked && (
-                      <span className="inline-flex items-center gap-1 font-pixel text-[9px] text-[var(--rpg-accent-hi)] shrink-0">
-                        <ComicStar size={10} color="var(--rpg-gold)" />
-                        EARNED
-                      </span>
+                  <div
+                    className={`p-2 border-2 shrink-0 ${
+                      isUnlocked
+                        ? 'bg-[var(--rpg-panel)] border-[var(--rpg-ink)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                        : 'bg-[var(--rpg-bg)] border-[var(--rpg-border)]'
+                    }`}
+                  >
+                    <PixelIcon
+                      name={isUnlocked ? ach.icon : 'lock'}
+                      size={22}
+                      color={isUnlocked ? ach.accent : undefined}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="font-display text-sm font-bold text-[var(--rpg-text)] truncate">
+                        {ach.title}
+                      </h3>
+                      {isUnlocked && (
+                        <span className="inline-flex items-center gap-1 font-pixel text-[9px] text-[var(--rpg-accent-hi)] shrink-0">
+                          <ComicStar size={10} color="var(--rpg-gold)" />
+                          EARNED
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--rpg-muted)]">{ach.description}</p>
+                    {ach.rewardTitle && (
+                      <p className="mt-1 text-[11px] font-semibold text-[var(--rpg-gold)]">
+                        Title: {ach.rewardTitle}
+                      </p>
                     )}
                   </div>
-                  <p className="mt-1 text-xs text-[var(--rpg-muted)]">{ach.description}</p>
-                  {ach.rewardTitle && (
-                    <p className="mt-1 text-[11px] font-semibold text-[var(--rpg-gold)]">
-                      Title: {ach.rewardTitle}
-                    </p>
-                  )}
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </section>
     </div>
   );

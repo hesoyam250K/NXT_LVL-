@@ -28,10 +28,14 @@ import {
   NavTab,
   QuestsSubTab,
   SubMission,
-  WeeklyBoss,
   WeeklyBossState,
 } from './types/rpg';
-import { getCurrentWeeklyBoss, getWeekKey } from './utils/boss';
+import {
+  BOSS_DAMAGE_PER_COMPLETION,
+  getCurrentWeeklyBoss,
+  getWeekCycleBounds,
+  getWeekKey,
+} from './utils/boss';
 import { CardGeneratorModal } from './components/CardGeneratorModal';
 import {
   createDefaultProfile,
@@ -66,10 +70,9 @@ import {
 } from './utils/progression';
 import { playSound } from './utils/sound';
 import { PixelIcon } from './components/PixelSprites';
-import { ComicStar } from './components/ComicAccents';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
-import { NotificationOverlay } from './components/NotificationOverlay';
+import { NotificationOverlay, ToastItem } from './components/NotificationOverlay';
 import { LevelUpModal } from './components/LevelUpModal';
 import { MissionModal } from './components/MissionModal';
 import { HabitModal } from './components/HabitModal';
@@ -134,15 +137,20 @@ export default function App() {
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [levelUpTarget, setLevelUpTarget] = useState<number | null>(null);
-  const [xpToast, setXpToast] = useState<string | null>(null);
+  const [xpToast, setXpToast] = useState<ToastItem | null>(null);
   const [achievementBanner, setAchievementBanner] = useState<{
     id: string;
     title: string;
     description: string;
   } | null>(null);
 
+  const inFlightIdsRef = useRef<Set<string>>(new Set());
+  const undoMissionRef = useRef<(missionId: string) => Promise<void>>(async () => {});
+  const toggleHabitRef = useRef<(habitId: string) => Promise<void>>(async () => {});
+
   const currentBoss = getCurrentWeeklyBoss();
   const weekKey = getWeekKey();
+  const { weekStart, weekEnd } = getWeekCycleBounds();
 
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [cardModalType, setCardModalType] = useState<'character' | 'victory'>('character');
@@ -167,12 +175,13 @@ export default function App() {
     };
   });
 
+  // Only count completions inside the current local Monday–Sunday week
+  const weeklyCompletionsCount = activityLogs
+    .filter((a) => a.date >= weekStart && a.date <= weekEnd)
+    .reduce((acc, a) => acc + (a.missionsCompleted || 0) + (a.habitsCompleted || 0), 0);
+
   useEffect(() => {
-    const totalCompletions = activityLogs.reduce(
-      (acc, a) => acc + (a.missionsCompleted || 0) + (a.habitsCompleted || 0),
-      0
-    );
-    const damage = totalCompletions * 15;
+    const damage = weeklyCompletionsCount * BOSS_DAMAGE_PER_COMPLETION;
     const nextHp = Math.max(0, currentBoss.maxHealth - damage);
     const isDefeated = nextHp <= 0;
 
@@ -204,32 +213,7 @@ export default function App() {
       }
       return prev;
     });
-  }, [activityLogs, currentBoss, weekKey]);
-
-  const handleClaimWeeklyBossReward = async () => {
-    if (weeklyBossState.rewardClaimed) return;
-    sound('levelUp');
-    const gainedXp = currentBoss.rewardXp;
-    const nextProf: CharacterProfile = {
-      ...profile,
-      totalXp: profile.totalXp + gainedXp,
-      unlockedTitles: profile.unlockedTitles.includes(currentBoss.rewardTitle)
-        ? profile.unlockedTitles
-        : [...profile.unlockedTitles, currentBoss.rewardTitle],
-    };
-    setProfile(nextProf);
-    await saveProfile(nextProf);
-
-    const updatedState = { ...weeklyBossState, rewardClaimed: true };
-    setWeeklyBossState(updatedState);
-    try {
-      localStorage.setItem('nxt_lvl_weekly_boss', JSON.stringify(updatedState));
-    } catch {}
-
-    setXpToast(`Victory! +${gainedXp} XP · Unlocked Title: "${currentBoss.rewardTitle}"`);
-    setCardModalType('victory');
-    setCardModalOpen(true);
-  };
+  }, [weeklyCompletionsCount, currentBoss, weekKey]);
 
   // Apply selected theme to root element
   useEffect(() => {
@@ -305,7 +289,8 @@ export default function App() {
   // Auto-dismiss toasts
   useEffect(() => {
     if (!xpToast) return;
-    const t = setTimeout(() => setXpToast(null), 2600);
+    const delay = xpToast.onUndo ? 3800 : 2600;
+    const t = setTimeout(() => setXpToast(null), delay);
     return () => clearTimeout(t);
   }, [xpToast]);
 
@@ -346,6 +331,7 @@ export default function App() {
     habitModalOpen ||
     goalModalOpen ||
     settingsOpen ||
+    cardModalOpen ||
     levelUpTarget !== null;
 
   const resetSwipeTransform = useCallback((animate = true) => {
@@ -594,11 +580,38 @@ export default function App() {
           totalGoalsCompleted: currentProfile.totalGoalsCompleted + 1,
         };
         await applyProgressionUpdates(currentProfile, nextProf, nextLogs);
-        setXpToast(`Goal Completed! +${targetGoal.xpReward} XP`);
+        setXpToast({ id: `goal_${goalId}_${Date.now()}`, message: `Goal Completed! +${targetGoal.xpReward} XP` });
       }
     },
     [goals, applyProgressionUpdates]
   );
+
+  const handleClaimWeeklyBossReward = async () => {
+    if (weeklyBossState.rewardClaimed || !weeklyBossState.defeated) return;
+    sound('levelUp');
+    const gainedXp = currentBoss.rewardXp;
+    const nextProf: CharacterProfile = {
+      ...profile,
+      totalXp: profile.totalXp + gainedXp,
+      unlockedTitles: profile.unlockedTitles.includes(currentBoss.rewardTitle)
+        ? profile.unlockedTitles
+        : [...profile.unlockedTitles, currentBoss.rewardTitle],
+    };
+    await applyProgressionUpdates(profile, nextProf, activityLogs);
+
+    const updatedState = { ...weeklyBossState, rewardClaimed: true };
+    setWeeklyBossState(updatedState);
+    try {
+      localStorage.setItem('nxt_lvl_weekly_boss', JSON.stringify(updatedState));
+    } catch {}
+
+    setXpToast({
+      id: `boss_${Date.now()}`,
+      message: `Victory! +${gainedXp} XP · Title "${currentBoss.rewardTitle}"`,
+    });
+    setCardModalType('victory');
+    setCardModalOpen(true);
+  };
 
   // Onboarding
   const handleCompleteOnboarding = async (data: {
@@ -630,6 +643,7 @@ export default function App() {
     attribute: AttributeKey;
     deadline?: string;
     goalId?: string;
+    isPriority?: boolean;
     subMissions: SubMission[];
   }) => {
     sound('click');
@@ -648,6 +662,7 @@ export default function App() {
         attribute: data.attribute,
         deadline: data.deadline,
         goalId: data.goalId,
+        isPriority: Boolean(data.isPriority),
         subMissions: data.subMissions,
       };
       const nextList = missions.map((m) => (m.id === updated.id ? updated : m));
@@ -667,6 +682,7 @@ export default function App() {
         attribute: data.attribute,
         deadline: data.deadline,
         goalId: data.goalId,
+        isPriority: Boolean(data.isPriority),
         status: 'active',
         xpAwarded: false,
         subMissions: data.subMissions,
@@ -680,6 +696,15 @@ export default function App() {
         await syncGoalFromMissions(created.goalId, nextList, profile, activityLogs);
       }
     }
+  };
+
+  const handleTogglePriority = async (missionId: string) => {
+    const target = missions.find((m) => m.id === missionId);
+    if (!target || target.status !== 'active') return;
+    sound('click');
+    const updated: Mission = { ...target, isPriority: !target.isPriority };
+    setMissions((prev) => prev.map((m) => (m.id === missionId ? updated : m)));
+    await upsertMission(updated);
   };
 
   const handleDeleteMission = async (missionId: string) => {
@@ -739,79 +764,173 @@ export default function App() {
     await upsertMission(updated);
   };
 
+  const handleUndoMission = async (missionId: string) => {
+    const lockKey = `mission_${missionId}`;
+    if (inFlightIdsRef.current.has(lockKey)) return;
+    const mission = missions.find((m) => m.id === missionId);
+    if (!mission || mission.status !== 'completed') return;
+
+    inFlightIdsRef.current.add(lockKey);
+    try {
+      sound('click');
+      const targetDay = mission.closedDate || getTodayKey();
+      const wasXpAwarded = Boolean(mission.xpAwarded);
+      const wasBonusAwarded = Boolean(mission.bonusAwarded);
+
+      const revertedMission: Mission = {
+        ...mission,
+        status: 'active',
+        completedAt: undefined,
+        closedDate: undefined,
+        xpAwarded: false,
+        bonusAwarded: false,
+      };
+
+      const nextMissions = missions.map((m) => (m.id === missionId ? revertedMission : m));
+      setMissions(nextMissions);
+      await upsertMission(revertedMission);
+
+      let activeProf = profile;
+      let activeLogs = activityLogs;
+
+      if (wasXpAwarded) {
+        const lostXp = mission.xpReward + (wasBonusAwarded ? MAIN_QUEST_BONUS_XP : 0);
+        const lostAttr =
+          DIFFICULTY_ATTR_POINTS[mission.difficulty] +
+          (wasBonusAwarded ? MAIN_QUEST_BONUS_ATTR : 0);
+
+        const existingDay = activityLogs.find((a) => a.date === targetDay);
+        if (existingDay) {
+          const revertedDay: ActivityLog = {
+            ...existingDay,
+            xpEarned: Math.max(0, existingDay.xpEarned - lostXp),
+            missionsCompleted: Math.max(0, existingDay.missionsCompleted - 1),
+          };
+          activeLogs = activityLogs.map((a) => (a.date === targetDay ? revertedDay : a));
+          setActivityLogs(activeLogs);
+          await upsertActivityLog(revertedDay);
+        }
+
+        const revertedProfile: CharacterProfile = {
+          ...profile,
+          totalXp: Math.max(0, profile.totalXp - lostXp),
+          totalMissionsCompleted: Math.max(0, profile.totalMissionsCompleted - 1),
+          mainQuestsWithSubsCompleted: Math.max(
+            0,
+            profile.mainQuestsWithSubsCompleted - (wasBonusAwarded ? 1 : 0)
+          ),
+          attributes: {
+            ...profile.attributes,
+            [mission.attribute]: Math.max(
+              0,
+              (profile.attributes[mission.attribute] || 0) - lostAttr
+            ),
+          },
+        };
+
+        activeProf = revertedProfile;
+        setProfile(revertedProfile);
+        await saveProfile(revertedProfile);
+      }
+
+      if (revertedMission.goalId) {
+        await syncGoalFromMissions(revertedMission.goalId, nextMissions, activeProf, activeLogs);
+      }
+
+      setXpToast({ id: `undo_mis_${Date.now()}`, message: 'Quest completion undone' });
+    } finally {
+      inFlightIdsRef.current.delete(lockKey);
+    }
+  };
+  undoMissionRef.current = handleUndoMission;
+
   const handleToggleMission = async (missionId: string) => {
+    const lockKey = `mission_${missionId}`;
+    if (inFlightIdsRef.current.has(lockKey)) return;
     const mission = missions.find((m) => m.id === missionId);
     if (!mission || mission.status !== 'active') return;
 
-    const nowIso = new Date().toISOString();
-    const today = getTodayKey();
+    inFlightIdsRef.current.add(lockKey);
+    try {
+      const nowIso = new Date().toISOString();
+      const today = getTodayKey();
 
-    const hasSubQuests = mission.category === 'main' && mission.subMissions.length > 0;
-    const shouldAwardXp = !mission.xpAwarded;
-    const shouldAwardMainBonus = hasSubQuests && !mission.bonusAwarded;
+      const hasSubQuests = mission.category === 'main' && mission.subMissions.length > 0;
+      const shouldAwardXp = !mission.xpAwarded;
+      const shouldAwardMainBonus = hasSubQuests && !mission.bonusAwarded;
 
-    const updatedMission: Mission = {
-      ...mission,
-      status: 'completed',
-      completedAt: nowIso,
-      closedDate: today,
-      xpAwarded: true,
-      bonusAwarded: mission.bonusAwarded || shouldAwardMainBonus,
-      subMissions: hasSubQuests
-        ? mission.subMissions.map((s) => ({ ...s, completed: true }))
-        : mission.subMissions,
-    };
-
-    const nextMissions = missions.map((m) => (m.id === missionId ? updatedMission : m));
-    setMissions(nextMissions);
-    await upsertMission(updatedMission);
-
-    let activeProf = profile;
-    let activeLogs = activityLogs;
-
-    if (shouldAwardXp) {
-      sound('complete');
-      const gainedXp = mission.xpReward + (shouldAwardMainBonus ? MAIN_QUEST_BONUS_XP : 0);
-      const gainedAttr =
-        DIFFICULTY_ATTR_POINTS[mission.difficulty] +
-        (shouldAwardMainBonus ? MAIN_QUEST_BONUS_ATTR : 0);
-
-      const existingDay = activityLogs.find((a) => a.date === today) || {
-        date: today,
-        xpEarned: 0,
-        missionsCompleted: 0,
-        habitsCompleted: 0,
-      };
-      const nextDay: ActivityLog = {
-        ...existingDay,
-        xpEarned: existingDay.xpEarned + gainedXp,
-        missionsCompleted: existingDay.missionsCompleted + 1,
-      };
-      activeLogs = activityLogs.some((a) => a.date === today)
-        ? activityLogs.map((a) => (a.date === today ? nextDay : a))
-        : [...activityLogs, nextDay];
-
-      setActivityLogs(activeLogs);
-      await upsertActivityLog(nextDay);
-
-      const nextProfile: CharacterProfile = {
-        ...profile,
-        totalXp: profile.totalXp + gainedXp,
-        totalMissionsCompleted: profile.totalMissionsCompleted + 1,
-        mainQuestsWithSubsCompleted:
-          profile.mainQuestsWithSubsCompleted + (shouldAwardMainBonus ? 1 : 0),
-        attributes: {
-          ...profile.attributes,
-          [mission.attribute]: (profile.attributes[mission.attribute] || 0) + gainedAttr,
-        },
+      const updatedMission: Mission = {
+        ...mission,
+        status: 'completed',
+        completedAt: nowIso,
+        closedDate: today,
+        xpAwarded: true,
+        bonusAwarded: mission.bonusAwarded || shouldAwardMainBonus,
+        subMissions: hasSubQuests
+          ? mission.subMissions.map((s) => ({ ...s, completed: true }))
+          : mission.subMissions,
       };
 
-      activeProf = await applyProgressionUpdates(profile, nextProfile, activeLogs);
-      setXpToast(`+${gainedXp} XP · +${gainedAttr} ${ATTRIBUTE_META[mission.attribute].label}`);
-    }
+      const nextMissions = missions.map((m) => (m.id === missionId ? updatedMission : m));
+      setMissions(nextMissions);
+      await upsertMission(updatedMission);
 
-    if (updatedMission.goalId) {
-      await syncGoalFromMissions(updatedMission.goalId, nextMissions, activeProf, activeLogs);
+      let activeProf = profile;
+      let activeLogs = activityLogs;
+
+      if (shouldAwardXp) {
+        sound('complete');
+        const gainedXp = mission.xpReward + (shouldAwardMainBonus ? MAIN_QUEST_BONUS_XP : 0);
+        const gainedAttr =
+          DIFFICULTY_ATTR_POINTS[mission.difficulty] +
+          (shouldAwardMainBonus ? MAIN_QUEST_BONUS_ATTR : 0);
+
+        const existingDay = activityLogs.find((a) => a.date === today) || {
+          date: today,
+          xpEarned: 0,
+          missionsCompleted: 0,
+          habitsCompleted: 0,
+        };
+        const nextDay: ActivityLog = {
+          ...existingDay,
+          xpEarned: existingDay.xpEarned + gainedXp,
+          missionsCompleted: existingDay.missionsCompleted + 1,
+        };
+        activeLogs = activityLogs.some((a) => a.date === today)
+          ? activityLogs.map((a) => (a.date === today ? nextDay : a))
+          : [...activityLogs, nextDay];
+
+        setActivityLogs(activeLogs);
+        await upsertActivityLog(nextDay);
+
+        const nextProfile: CharacterProfile = {
+          ...profile,
+          totalXp: profile.totalXp + gainedXp,
+          totalMissionsCompleted: profile.totalMissionsCompleted + 1,
+          mainQuestsWithSubsCompleted:
+            profile.mainQuestsWithSubsCompleted + (shouldAwardMainBonus ? 1 : 0),
+          attributes: {
+            ...profile.attributes,
+            [mission.attribute]: (profile.attributes[mission.attribute] || 0) + gainedAttr,
+          },
+        };
+
+        activeProf = await applyProgressionUpdates(profile, nextProfile, activeLogs);
+        setXpToast({
+          id: `mis_${missionId}_${Date.now()}`,
+          message: `+${gainedXp} XP · +${gainedAttr} ${ATTRIBUTE_META[mission.attribute].label}`,
+          undoLabel: 'Undo',
+          onUndo: () => {
+            void undoMissionRef.current(missionId);
+          },
+        });
+      }
+
+      if (updatedMission.goalId) {
+        await syncGoalFromMissions(updatedMission.goalId, nextMissions, activeProf, activeLogs);
+      }
+    } finally {
+      inFlightIdsRef.current.delete(lockKey);
     }
   };
 
@@ -872,93 +991,110 @@ export default function App() {
   };
 
   const handleToggleHabitToday = async (habitId: string) => {
+    const lockKey = `habit_${habitId}`;
+    if (inFlightIdsRef.current.has(lockKey)) return;
+
     const habit = habits.find((h) => h.id === habitId);
     if (!habit) return;
     const today = getTodayKey();
     if (!isHabitScheduledOnDate(habit, today)) return;
 
-    const logId = `${habitId}_${today}`;
-    const existingLog = habitLogs.find((l) => l.id === logId);
+    inFlightIdsRef.current.add(lockKey);
+    try {
+      const logId = `${habitId}_${today}`;
+      const existingLog = habitLogs.find((l) => l.id === logId);
 
-    if (existingLog) {
-      // Exact symmetric undo for same-day accidental tap
-      sound('click');
-      setHabitLogs((prev) => prev.filter((l) => l.id !== logId));
-      await deleteHabitLogRecord(logId);
+      if (existingLog) {
+        // Exact symmetric undo for same-day accidental tap
+        sound('click');
+        setHabitLogs((prev) => prev.filter((l) => l.id !== logId));
+        await deleteHabitLogRecord(logId);
 
-      const existingDay = activityLogs.find((a) => a.date === today);
-      if (existingDay) {
-        const revertedDay: ActivityLog = {
-          ...existingDay,
-          xpEarned: Math.max(0, existingDay.xpEarned - existingLog.xpAwarded),
-          habitsCompleted: Math.max(0, existingDay.habitsCompleted - 1),
+        const existingDay = activityLogs.find((a) => a.date === today);
+        if (existingDay) {
+          const revertedDay: ActivityLog = {
+            ...existingDay,
+            xpEarned: Math.max(0, existingDay.xpEarned - existingLog.xpAwarded),
+            habitsCompleted: Math.max(0, existingDay.habitsCompleted - 1),
+          };
+          setActivityLogs((prev) => prev.map((a) => (a.date === today ? revertedDay : a)));
+          await upsertActivityLog(revertedDay);
+        }
+
+        const nextAttrs = { ...profile.attributes };
+        nextAttrs[habit.attribute] = Math.max(0, (nextAttrs[habit.attribute] || 0) - 1);
+        if (habit.attribute !== 'character') {
+          nextAttrs.character = Math.max(0, (nextAttrs.character || 0) - 1);
+        }
+
+        const revertedProfile: CharacterProfile = {
+          ...profile,
+          totalXp: Math.max(0, profile.totalXp - existingLog.xpAwarded),
+          totalHabitsCompleted: Math.max(0, profile.totalHabitsCompleted - 1),
+          attributes: nextAttrs,
         };
-        setActivityLogs((prev) => prev.map((a) => (a.date === today ? revertedDay : a)));
-        await upsertActivityLog(revertedDay);
+        setProfile(revertedProfile);
+        await saveProfile(revertedProfile);
+        setXpToast({ id: `hab_undo_${Date.now()}`, message: 'Habit check undone' });
+        return;
       }
+
+      sound('habit');
+      const newLog: HabitLog = {
+        id: logId,
+        habitId,
+        date: today,
+        completedAt: new Date().toISOString(),
+        xpAwarded: habit.xpReward,
+      };
+      setHabitLogs((prev) => [...prev, newLog]);
+      await putHabitLog(newLog);
+
+      const existingDay = activityLogs.find((a) => a.date === today) || {
+        date: today,
+        xpEarned: 0,
+        missionsCompleted: 0,
+        habitsCompleted: 0,
+      };
+      const nextDay: ActivityLog = {
+        ...existingDay,
+        xpEarned: existingDay.xpEarned + habit.xpReward,
+        habitsCompleted: existingDay.habitsCompleted + 1,
+      };
+      const nextActivityLogs = activityLogs.some((a) => a.date === today)
+        ? activityLogs.map((a) => (a.date === today ? nextDay : a))
+        : [...activityLogs, nextDay];
+
+      setActivityLogs(nextActivityLogs);
+      await upsertActivityLog(nextDay);
 
       const nextAttrs = { ...profile.attributes };
-      nextAttrs[habit.attribute] = Math.max(0, (nextAttrs[habit.attribute] || 0) - 1);
+      nextAttrs[habit.attribute] = (nextAttrs[habit.attribute] || 0) + 1;
       if (habit.attribute !== 'character') {
-        nextAttrs.character = Math.max(0, (nextAttrs.character || 0) - 1);
+        nextAttrs.character = (nextAttrs.character || 0) + 1;
       }
 
-      const revertedProfile: CharacterProfile = {
+      const nextProfile: CharacterProfile = {
         ...profile,
-        totalXp: Math.max(0, profile.totalXp - existingLog.xpAwarded),
-        totalHabitsCompleted: Math.max(0, profile.totalHabitsCompleted - 1),
+        totalXp: profile.totalXp + habit.xpReward,
+        totalHabitsCompleted: profile.totalHabitsCompleted + 1,
         attributes: nextAttrs,
       };
-      setProfile(revertedProfile);
-      await saveProfile(revertedProfile);
-      return;
+
+      await applyProgressionUpdates(profile, nextProfile, nextActivityLogs);
+      setXpToast({
+        id: `hab_${habitId}_${Date.now()}`,
+        message: `+${habit.xpReward} XP · +1 ${ATTRIBUTE_META[habit.attribute].label}`,
+        undoLabel: 'Undo',
+        onUndo: () => {
+          void toggleHabitRef.current(habitId);
+        },
+      });
+    } finally {
+      inFlightIdsRef.current.delete(lockKey);
     }
-
-    sound('habit');
-    const newLog: HabitLog = {
-      id: logId,
-      habitId,
-      date: today,
-      completedAt: new Date().toISOString(),
-      xpAwarded: habit.xpReward,
-    };
-    setHabitLogs((prev) => [...prev, newLog]);
-    await putHabitLog(newLog);
-
-    const existingDay = activityLogs.find((a) => a.date === today) || {
-      date: today,
-      xpEarned: 0,
-      missionsCompleted: 0,
-      habitsCompleted: 0,
-    };
-    const nextDay: ActivityLog = {
-      ...existingDay,
-      xpEarned: existingDay.xpEarned + habit.xpReward,
-      habitsCompleted: existingDay.habitsCompleted + 1,
-    };
-    const nextActivityLogs = activityLogs.some((a) => a.date === today)
-      ? activityLogs.map((a) => (a.date === today ? nextDay : a))
-      : [...activityLogs, nextDay];
-
-    setActivityLogs(nextActivityLogs);
-    await upsertActivityLog(nextDay);
-
-    const nextAttrs = { ...profile.attributes };
-    nextAttrs[habit.attribute] = (nextAttrs[habit.attribute] || 0) + 1;
-    if (habit.attribute !== 'character') {
-      nextAttrs.character = (nextAttrs.character || 0) + 1;
-    }
-
-    const nextProfile: CharacterProfile = {
-      ...profile,
-      totalXp: profile.totalXp + habit.xpReward,
-      totalHabitsCompleted: profile.totalHabitsCompleted + 1,
-      attributes: nextAttrs,
-    };
-
-    await applyProgressionUpdates(profile, nextProfile, nextActivityLogs);
-    setXpToast(`+${habit.xpReward} XP · +1 ${ATTRIBUTE_META[habit.attribute].label}`);
   };
+  toggleHabitRef.current = handleToggleHabitToday;
 
   // Goals CRUD
   const handleSaveGoal = async (data: {
@@ -1075,7 +1211,7 @@ export default function App() {
         totalGoalsCompleted: profile.totalGoalsCompleted + 1,
       };
       await applyProgressionUpdates(profile, nextProf, nextLogs);
-      setXpToast(`Goal Completed! +${goal.xpReward} XP`);
+      setXpToast({ id: `goal_${goalId}_${Date.now()}`, message: `Goal Completed! +${goal.xpReward} XP` });
     } else {
       sound('complete');
     }
@@ -1259,7 +1395,7 @@ export default function App() {
 
       {/* Floating Notification & Toast Layer (Portaled to document.body, zero layout reflow) */}
       <NotificationOverlay
-        toasts={xpToast ? [{ id: 'xp', message: xpToast }] : []}
+        toasts={xpToast ? [xpToast] : []}
         achievement={achievementBanner}
         onDismissToast={() => setXpToast(null)}
         onDismissAchievement={() => setAchievementBanner(null)}
@@ -1295,6 +1431,7 @@ export default function App() {
             activityLogs={activityLogs}
             weeklyBoss={currentBoss}
             weeklyBossState={weeklyBossState}
+            weeklyCompletionsCount={weeklyCompletionsCount}
             onClaimWeeklyBossReward={() => void handleClaimWeeklyBossReward()}
             onOpenVictoryCard={() => {
               setCardModalType('victory');
@@ -1310,6 +1447,7 @@ export default function App() {
               setHabitModalOpen(true);
             }}
             onToggleMission={(id) => void handleToggleMission(id)}
+            onUndoMission={(id) => void handleUndoMission(id)}
             onToggleHabitToday={(id) => void handleToggleHabitToday(id)}
             onNavigate={(tab, questsSub) => {
               sound('click');
@@ -1320,11 +1458,11 @@ export default function App() {
 
         {activeTab === 'quests' && (
           <div className="space-y-4">
-            {/* Quests Section Sub-Navigation: Missions | Goals | Calendar */}
+            {/* Quests Section Sub-Navigation: Quests | Goals | Calendar */}
             <div className="rpg-panel p-1.5 grid grid-cols-3 gap-1.5">
               {(
                 [
-                  { id: 'missions', label: 'Missions' },
+                  { id: 'missions', label: 'Quests' },
                   { id: 'goals', label: 'Goals' },
                   { id: 'calendar', label: 'Calendar' },
                 ] as const
@@ -1364,6 +1502,8 @@ export default function App() {
                 onAbandonMission={(id) => void handleAbandonMission(id)}
                 onRequeueDailyMission={(m) => void handleRequeueDailyMission(m)}
                 onToggleMission={(id) => void handleToggleMission(id)}
+                onUndoMission={(id) => void handleUndoMission(id)}
+                onTogglePriority={(id) => void handleTogglePriority(id)}
                 onToggleSubMission={(mid, sid) => void handleToggleSubMission(mid, sid)}
               />
             )}

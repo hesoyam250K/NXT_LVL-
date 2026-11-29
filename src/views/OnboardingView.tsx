@@ -31,23 +31,18 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
   return (
     <div className="min-h-dvh bg-[var(--rpg-bg)] text-[var(--rpg-text)] flex items-center justify-center p-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
       <div className="w-full max-w-lg notebook-entry p-5 sm:p-7 space-y-5 animate-level-pop">
-        {/* Journal Title Header */}
+        {/* Title Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="rpg-panel-inner p-1.5">
               <PixelIcon name="sword" size={20} />
             </div>
-            <div>
-              <span className="font-display text-lg font-extrabold text-[var(--rpg-accent-hi)] tracking-tight">
-                NXT LVL
-              </span>
-              <span className="ml-2 font-pixel text-[10px] text-[var(--rpg-muted)]">
-                JOURNAL
-              </span>
-            </div>
+            <span className="font-display text-lg font-extrabold text-[var(--rpg-accent-hi)] tracking-tight">
+              NXT LVL
+            </span>
           </div>
           <span className="font-pixel text-xs text-[var(--rpg-gold)]">
-            STEP {step}/2
+            Step {step} of 2
           </span>
         </div>
 
@@ -61,7 +56,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
               </h1>
               <HandUnderline />
               <p className="pt-1 text-sm text-[var(--rpg-muted)] leading-relaxed">
-                Turn real-life tasks, habits, and goals into XP. Grow six personal attributes, build streaks, and level up inside your own illustrated RPG notebook.
+                Turn real-life tasks, habits, and goals into XP. Simple to track, rewarding to stick with—completely private and offline.
               </p>
             </div>
 
@@ -74,7 +69,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
                   </p>
                 </div>
                 <p className="text-xs text-[var(--rpg-muted)]">
-                  Complete daily, side, and main missions for XP.
+                  Turn daily tasks and big goals into XP rewards.
                 </p>
               </div>
               <div className="rpg-panel-inner p-3.5 space-y-1">
@@ -85,18 +80,18 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
                   </p>
                 </div>
                 <p className="text-xs text-[var(--rpg-muted)]">
-                  Keep recurring routines alive and build streaks.
+                  Check off daily routines and build real momentum.
                 </p>
               </div>
               <div className="rpg-panel-inner p-3.5 space-y-1">
                 <div className="flex items-center gap-1.5">
                   <ComicStar size={12} color="var(--rpg-gold)" />
                   <p className="font-display font-bold text-sm text-[var(--rpg-gold-hi)]">
-                    Growth
+                    Level Up
                   </p>
                 </div>
                 <p className="text-xs text-[var(--rpg-muted)]">
-                  Level Mind, Body, Soul, Heart, Character, and Social.
+                  Grow Mind, Body, Soul, Heart, Character, and Social.
                 </p>
               </div>
             </div>
@@ -124,7 +119,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
                   {selectedArch.name} · {selectedArch.identity}
                 </p>
                 <p className="text-[11px] text-[var(--rpg-muted)] mt-1">
-                  Identity choice only — no stat bonuses.
+                  Pick any style you like — visual only, change anytime.
                 </p>
               </div>
             </div>
@@ -147,7 +142,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
                     setName(e.target.value);
                     setError('');
                   }}
-                  placeholder="Enter name..."
+                  placeholder="Enter your name..."
                   maxLength={24}
                   autoFocus
                   className="w-full min-h-[44px] rpg-panel-inner px-3 text-base sm:text-sm text-[var(--rpg-text)] focus:outline-none focus:border-[var(--rpg-accent)]"
@@ -179,7 +174,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
 
             <div>
               <label className="block text-xs font-pixel text-[var(--rpg-muted)] mb-1.5">
-                Archetype
+                Look / Archetype
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {ARCHETYPES.map((arch) => {
@@ -209,11 +204,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
             </div>
 
             <div className="flex gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="rpg-btn"
-              >
+              <button type="button" onClick={() => setStep(1)} className="rpg-btn">
                 Back
               </button>
               <button type="submit" className="rpg-btn rpg-btn-primary flex-1">

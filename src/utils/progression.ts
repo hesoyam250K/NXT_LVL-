@@ -130,8 +130,8 @@ export const THEME_OPTIONS: {
 }[] = [
   {
     id: 'charcoal-emerald',
-    name: 'Charcoal & Emerald',
-    description: 'Dark fantasy slate with emerald and antique gold.',
+    name: 'Midnight Dungeon',
+    description: 'Default dark charcoal with emerald green and antique gold.',
     swatches: ['#0e0f14', '#10b981', '#d4a64a'],
   },
   {

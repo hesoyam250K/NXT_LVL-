@@ -52,6 +52,7 @@ export interface Mission {
   attribute: AttributeKey;
   deadline?: string; // YYYY-MM-DD
   goalId?: string;
+  isPriority?: boolean;
   status: MissionStatus;
   completedAt?: string;
   closedDate?: string; // YYYY-MM-DD when completed/missed/expired/abandoned
