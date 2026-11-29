@@ -28,7 +28,11 @@ import {
   NavTab,
   QuestsSubTab,
   SubMission,
+  WeeklyBoss,
+  WeeklyBossState,
 } from './types/rpg';
+import { getCurrentWeeklyBoss, getWeekKey } from './utils/boss';
+import { CardGeneratorModal } from './components/CardGeneratorModal';
 import {
   createDefaultProfile,
   deleteGoalRecord,
@@ -136,6 +140,96 @@ export default function App() {
     title: string;
     description: string;
   } | null>(null);
+
+  const currentBoss = getCurrentWeeklyBoss();
+  const weekKey = getWeekKey();
+
+  const [cardModalOpen, setCardModalOpen] = useState(false);
+  const [cardModalType, setCardModalType] = useState<'character' | 'victory'>('character');
+
+  const [weeklyBossState, setWeeklyBossState] = useState<WeeklyBossState>(() => {
+    try {
+      const saved = localStorage.getItem('nxt_lvl_weekly_boss');
+      if (saved) {
+        const parsed: WeeklyBossState = JSON.parse(saved);
+        if (parsed.weekKey === weekKey && parsed.bossId === currentBoss.id) {
+          return parsed;
+        }
+      }
+    } catch {}
+    return {
+      weekKey,
+      bossId: currentBoss.id,
+      currentHealth: currentBoss.maxHealth,
+      maxHealth: currentBoss.maxHealth,
+      defeated: false,
+      rewardClaimed: false,
+    };
+  });
+
+  useEffect(() => {
+    const totalCompletions = activityLogs.reduce(
+      (acc, a) => acc + (a.missionsCompleted || 0) + (a.habitsCompleted || 0),
+      0
+    );
+    const damage = totalCompletions * 15;
+    const nextHp = Math.max(0, currentBoss.maxHealth - damage);
+    const isDefeated = nextHp <= 0;
+
+    setWeeklyBossState((prev) => {
+      if (prev.weekKey !== weekKey || prev.bossId !== currentBoss.id) {
+        const nextState = {
+          weekKey,
+          bossId: currentBoss.id,
+          currentHealth: nextHp,
+          maxHealth: currentBoss.maxHealth,
+          defeated: isDefeated,
+          rewardClaimed: false,
+        };
+        try {
+          localStorage.setItem('nxt_lvl_weekly_boss', JSON.stringify(nextState));
+        } catch {}
+        return nextState;
+      }
+      if (prev.currentHealth !== nextHp || prev.defeated !== isDefeated) {
+        const updated = {
+          ...prev,
+          currentHealth: nextHp,
+          defeated: isDefeated,
+        };
+        try {
+          localStorage.setItem('nxt_lvl_weekly_boss', JSON.stringify(updated));
+        } catch {}
+        return updated;
+      }
+      return prev;
+    });
+  }, [activityLogs, currentBoss, weekKey]);
+
+  const handleClaimWeeklyBossReward = async () => {
+    if (weeklyBossState.rewardClaimed) return;
+    sound('levelUp');
+    const gainedXp = currentBoss.rewardXp;
+    const nextProf: CharacterProfile = {
+      ...profile,
+      totalXp: profile.totalXp + gainedXp,
+      unlockedTitles: profile.unlockedTitles.includes(currentBoss.rewardTitle)
+        ? profile.unlockedTitles
+        : [...profile.unlockedTitles, currentBoss.rewardTitle],
+    };
+    setProfile(nextProf);
+    await saveProfile(nextProf);
+
+    const updatedState = { ...weeklyBossState, rewardClaimed: true };
+    setWeeklyBossState(updatedState);
+    try {
+      localStorage.setItem('nxt_lvl_weekly_boss', JSON.stringify(updatedState));
+    } catch {}
+
+    setXpToast(`Victory! +${gainedXp} XP · Unlocked Title: "${currentBoss.rewardTitle}"`);
+    setCardModalType('victory');
+    setCardModalOpen(true);
+  };
 
   // Apply selected theme to root element
   useEffect(() => {
@@ -1199,6 +1293,13 @@ export default function App() {
             habitLogs={habitLogs}
             goals={goals}
             activityLogs={activityLogs}
+            weeklyBoss={currentBoss}
+            weeklyBossState={weeklyBossState}
+            onClaimWeeklyBossReward={() => void handleClaimWeeklyBossReward()}
+            onOpenVictoryCard={() => {
+              setCardModalType('victory');
+              setCardModalOpen(true);
+            }}
             onOpenNewMission={() => {
               setEditingMission(null);
               setDefaultMissionCategory('daily');
@@ -1332,6 +1433,11 @@ export default function App() {
             onSelectGender={(g) => void handleSelectGender(g)}
             onSelectArchetype={(a) => void handleSelectArchetype(a)}
             onSelectTitle={(t) => void handleSelectTitle(t)}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenCard={() => {
+              setCardModalType('character');
+              setCardModalOpen(true);
+            }}
           />
         )}
         </div>
@@ -1429,6 +1535,18 @@ export default function App() {
         archetype={profile.archetype}
         gender={profile.gender}
         onClose={() => setLevelUpTarget(null)}
+      />
+
+      <CardGeneratorModal
+        isOpen={cardModalOpen}
+        onClose={() => setCardModalOpen(false)}
+        profile={profile}
+        cardType={cardModalType}
+        victoryData={{
+          bossName: currentBoss.name,
+          challengeTitle: currentBoss.title,
+          xpReward: currentBoss.rewardXp,
+        }}
       />
     </div>
   );

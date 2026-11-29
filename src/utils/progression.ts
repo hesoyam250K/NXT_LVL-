@@ -152,6 +152,12 @@ export const THEME_OPTIONS: {
     description: 'High-contrast light stone surface for daylight reading.',
     swatches: ['#e7e4dc', '#059669', '#7c3aed'],
   },
+  {
+    id: 'ancient-scroll',
+    name: 'Ancient Scroll',
+    description: 'Warm illustrated parchment notebook style.',
+    swatches: ['#f3eee3', '#059669', '#b48222'],
+  },
 ];
 
 export const GOAL_CATEGORIES = [

@@ -4,7 +4,31 @@ export type QuestsSubTab = 'missions' | 'goals' | 'calendar';
 export type Gender = 'male' | 'female';
 export type ArchetypeId = 'sage' | 'vanguard' | 'seeker' | 'warden' | 'sentinel' | 'envoy';
 
-export type ThemeId = 'charcoal-emerald' | 'obsidian-violet' | 'slate-gold' | 'stone-light';
+export type ThemeId =
+  | 'charcoal-emerald'
+  | 'obsidian-violet'
+  | 'slate-gold'
+  | 'stone-light'
+  | 'ancient-scroll';
+
+export interface WeeklyBoss {
+  id: string;
+  name: string;
+  title: string;
+  description: string;
+  maxHealth: number;
+  rewardXp: number;
+  rewardTitle: string;
+}
+
+export interface WeeklyBossState {
+  weekKey: string;
+  bossId: string;
+  currentHealth: number;
+  maxHealth: number;
+  defeated: boolean;
+  rewardClaimed: boolean;
+}
 
 export type AttributeKey = 'mind' | 'body' | 'soul' | 'heart' | 'character' | 'social';
 

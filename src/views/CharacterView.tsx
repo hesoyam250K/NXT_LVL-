@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Edit2 } from 'lucide-react';
+import { Check, Download, Edit2, Settings } from 'lucide-react';
 import {
   ActivityLog,
   ArchetypeId,
@@ -27,6 +27,8 @@ interface CharacterViewProps {
   onSelectGender: (gender: Gender) => void;
   onSelectArchetype: (archetype: ArchetypeId) => void;
   onSelectTitle: (title: string) => void;
+  onOpenSettings: () => void;
+  onOpenCard: () => void;
 }
 
 export const CharacterView: React.FC<CharacterViewProps> = ({
@@ -36,6 +38,8 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
   onSelectGender,
   onSelectArchetype,
   onSelectTitle,
+  onOpenSettings,
+  onOpenCard,
 }) => {
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(profile.name);
@@ -60,6 +64,26 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {/* Quick Access Actions: Settings & Card Export */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          className="rpg-btn w-full"
+        >
+          <Settings className="w-4 h-4 text-[var(--rpg-accent-hi)]" />
+          <span>Settings &amp; Theme</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenCard}
+          className="rpg-btn rpg-btn-gold w-full"
+        >
+          <Download className="w-4 h-4" />
+          <span>Export Card</span>
+        </button>
+      </div>
+
       {/* Character Profile Plate */}
       <section className="notebook-entry p-4 sm:p-5 space-y-4">
         <div className="flex items-start gap-3.5 sm:gap-4">

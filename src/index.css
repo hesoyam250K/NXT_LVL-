@@ -90,6 +90,28 @@
     --rpg-danger: #c83232;
   }
 
+  [data-theme="ancient-scroll"] {
+    --rpg-bg: #f3eee3;
+    --rpg-surface: #faebd7;
+    --rpg-panel: #fffaf0;
+    --rpg-panel-inner: #f4ecdf;
+    --rpg-border: #8b7355;
+    --rpg-border-hi: #3b2f1e;
+    --rpg-ink: #2b2216;
+    --rpg-dot: rgba(59, 47, 30, 0.08);
+    --rpg-rule: rgba(59, 47, 30, 0.05);
+    --rpg-text: #2c2216;
+    --rpg-muted: #6b5c46;
+    --rpg-accent: #059669;
+    --rpg-accent-hi: #10b981;
+    --rpg-accent-dark: #064e3b;
+    --rpg-secondary: #7c3aed;
+    --rpg-secondary-hi: #8b5cf6;
+    --rpg-gold: #b48222;
+    --rpg-gold-hi: #d4a64a;
+    --rpg-danger: #c83232;
+  }
+
   * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;

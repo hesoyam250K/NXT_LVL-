@@ -9,6 +9,8 @@ import {
   Mission,
   NavTab,
   QuestsSubTab,
+  WeeklyBoss,
+  WeeklyBossState,
 } from '../types/rpg';
 import { addDays, getTodayKey, isHabitScheduledOnDate } from '../utils/date';
 import {
@@ -20,6 +22,7 @@ import {
 } from '../utils/progression';
 import { PixelAvatar, PixelIcon } from '../components/PixelSprites';
 import { ComicArrow, ComicStar, InkDivider } from '../components/ComicAccents';
+import { WeeklyAdversaryWidget } from '../components/WeeklyAdversaryWidget';
 
 interface HomeViewProps {
   profile: CharacterProfile;
@@ -28,6 +31,10 @@ interface HomeViewProps {
   habitLogs: HabitLog[];
   goals: Goal[];
   activityLogs: ActivityLog[];
+  weeklyBoss: WeeklyBoss;
+  weeklyBossState: WeeklyBossState;
+  onClaimWeeklyBossReward: () => void;
+  onOpenVictoryCard: () => void;
   onOpenNewMission: () => void;
   onOpenNewHabit: () => void;
   onToggleMission: (missionId: string) => void;
@@ -42,6 +49,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   habitLogs,
   goals,
   activityLogs,
+  weeklyBoss,
+  weeklyBossState,
+  onClaimWeeklyBossReward,
+  onOpenVictoryCard,
   onOpenNewMission,
   onOpenNewHabit,
   onToggleMission,
@@ -290,6 +301,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <span>Calendar</span>
         </button>
       </section>
+
+      {/* Weekly Adversary Widget */}
+      <WeeklyAdversaryWidget
+        boss={weeklyBoss}
+        state={weeklyBossState}
+        onClaimReward={onClaimWeeklyBossReward}
+        onOpenCard={onOpenVictoryCard}
+      />
 
       <InkDivider accent="var(--rpg-accent)" />
 
