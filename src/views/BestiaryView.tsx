@@ -83,7 +83,7 @@ export const BestiaryView: React.FC<BestiaryViewProps> = ({
 
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-xl sm:text-2xl font-extrabold text-[var(--rpg-text)]">
-            The Bestiary
+            Monster Codex
           </h1>
           <HandUnderline color="var(--rpg-gold)" className="w-28" />
           <p className="text-xs text-[var(--rpg-muted)] mt-0.5">

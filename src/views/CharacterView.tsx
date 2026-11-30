@@ -126,7 +126,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
               <h2 className="font-display text-base font-extrabold text-[var(--rpg-text)] truncate">
-                The Bestiary
+                Monster Codex
               </h2>
               <span className="font-pixel text-[10px] px-1.5 py-0.5 bg-[var(--rpg-panel-inner)] border border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)] font-mono-num">
                 {bestiaryDiscoveredCount}/30
