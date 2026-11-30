@@ -225,6 +225,7 @@ export const BestiaryView: React.FC<BestiaryViewProps> = ({
                   const firstDateShort = cStat?.firstDiscoveredAt
                     ? formatShortDate(cStat.firstDiscoveredAt.slice(0, 10))
                     : null;
+                  const { slayerRank } = cStat;
 
                   return (
                     <button
@@ -238,7 +239,7 @@ export const BestiaryView: React.FC<BestiaryViewProps> = ({
                         size={84}
                         showTierGlow
                       />
-                      <div className="min-w-0 w-full space-y-1">
+                      <div className="min-w-0 w-full space-y-1.5">
                         <h3 className="font-display text-sm font-extrabold text-[var(--rpg-text)] truncate">
                           {creature.name}
                         </h3>
@@ -253,6 +254,52 @@ export const BestiaryView: React.FC<BestiaryViewProps> = ({
                             {cStat.defeats} defeated
                           </span>
                         </div>
+                        <div className="flex items-center justify-center">
+                          <span
+                            className="inline-block px-1.5 py-0.5 text-[10px] font-display font-extrabold border-2 bg-[var(--rpg-panel-inner)] uppercase tracking-wide"
+                            style={{
+                              borderColor: slayerRank.color,
+                              color: slayerRank.color,
+                            }}
+                          >
+                            {slayerRank.label}
+                          </span>
+                        </div>
+                        {slayerRank.isMastered ? (
+                          <p
+                            className="text-[10px] font-pixel font-bold tracking-wider"
+                            style={{ color: slayerRank.color }}
+                          >
+                            MAX RANK — MASTERED
+                          </p>
+                        ) : (
+                          <div className="space-y-1 text-left">
+                            <div className="flex items-center justify-between gap-1 text-[9px] font-mono-num text-[var(--rpg-muted)]">
+                              <span className="shrink-0">
+                                {cStat.defeats}/{slayerRank.nextThreshold}
+                              </span>
+                              <span className="truncate">
+                                {slayerRank.remainingToNext} to {slayerRank.nextRankLabel}
+                              </span>
+                            </div>
+                            <div
+                              className="rpg-bar-track h-2 w-full"
+                              role="progressbar"
+                              aria-valuenow={slayerRank.progressPercent}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              aria-label={`${creature.name} slayer rank progress`}
+                            >
+                              <div
+                                className="h-full rpg-bar-segments transition-[width] duration-300"
+                                style={{
+                                  width: `${slayerRank.progressPercent}%`,
+                                  backgroundColor: slayerRank.color,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        )}
                         <p className="text-[11px] text-[var(--rpg-muted)] line-clamp-2 leading-snug">
                           {creature.lore}
                         </p>
@@ -315,6 +362,62 @@ export const BestiaryView: React.FC<BestiaryViewProps> = ({
                     : 'Recorded'}
                 </p>
               </div>
+            </div>
+
+            <div className="rpg-panel-inner p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-[var(--rpg-muted)]">Slayer Rank</span>
+                <span
+                  className="px-2 py-0.5 text-[11px] font-display font-extrabold border-2 bg-[var(--rpg-surface)] uppercase tracking-wide"
+                  style={{
+                    borderColor: selectedStat.slayerRank.color,
+                    color: selectedStat.slayerRank.color,
+                  }}
+                >
+                  {selectedStat.slayerRank.label}
+                </span>
+              </div>
+
+              {selectedStat.slayerRank.isMastered ? (
+                <div
+                  className="py-1.5 px-2 border-2 text-center font-pixel text-[11px] font-bold tracking-wider bg-[var(--rpg-surface)]"
+                  style={{
+                    borderColor: selectedStat.slayerRank.color,
+                    color: selectedStat.slayerRank.color,
+                  }}
+                >
+                  MAX RANK — MASTERED
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono-num">
+                    <span className="text-[var(--rpg-text)] font-semibold">
+                      {selectedStat.defeats} / {selectedStat.slayerRank.nextThreshold} defeats
+                    </span>
+                    <span className="text-[var(--rpg-muted)]">
+                      {selectedStat.slayerRank.remainingToNext}{' '}
+                      {selectedStat.slayerRank.remainingToNext === 1 ? 'defeat' : 'defeats'} to{' '}
+                      {selectedStat.slayerRank.nextRankLabel}
+                    </span>
+                  </div>
+                  <div
+                    className="rpg-bar-track h-3 w-full"
+                    role="progressbar"
+                    aria-valuenow={selectedStat.slayerRank.progressPercent}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label="Slayer rank progression"
+                  >
+                    <div
+                      className="h-full rpg-bar-segments transition-[width] duration-300"
+                      style={{
+                        width: `${selectedStat.slayerRank.progressPercent}%`,
+                        backgroundColor: selectedStat.slayerRank.color,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="rpg-panel-inner p-2.5 text-[11px] text-[var(--rpg-muted)] text-center font-mono-num">

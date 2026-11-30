@@ -361,6 +361,19 @@ export default function App() {
     [profile, missions, habits, habitLogs, goals, activityLogs]
   );
 
+  const getSmartCreatureCtx = useCallback(
+    (excludeActivityId?: string) => ({
+      profile,
+      missions,
+      habits,
+      habitLogs,
+      goals,
+      defeatsByCreature: bestiaryStats.defeatsByCreature,
+      excludeActivityId,
+    }),
+    [profile, missions, habits, habitLogs, goals, bestiaryStats.defeatsByCreature]
+  );
+
   const navigateToSection = useCallback(
     (nextSection: AppSection) => {
       if (nextSection === activeSection) return;
@@ -769,7 +782,12 @@ export default function App() {
         goalId: data.goalId,
         isPriority: Boolean(data.isPriority),
         subMissions: data.subMissions,
-        creatureId: resolveCreatureForEdit(existing.creatureId, targetXp, existing.xpAwarded),
+        creatureId: resolveCreatureForEdit(
+          existing.creatureId,
+          targetXp,
+          existing.xpAwarded,
+          getSmartCreatureCtx(existing.id)
+        ),
       };
       const nextList = missions.map((m) => (m.id === updated.id ? updated : m));
       setMissions(nextList);
@@ -792,7 +810,7 @@ export default function App() {
         status: 'active',
         xpAwarded: false,
         subMissions: data.subMissions,
-        creatureId: pickRandomCreatureForXp(fixedXp).id,
+        creatureId: pickRandomCreatureForXp(fixedXp, getSmartCreatureCtx()).id,
         createdDate: today,
         createdAt: new Date().toISOString(),
       };
@@ -817,11 +835,31 @@ export default function App() {
   const handleDeleteMission = async (missionId: string) => {
     sound('delete');
     const target = missions.find((m) => m.id === missionId);
+    let nextProf = profile;
+    if (target?.status === 'completed') {
+      const cid =
+        getCreatureById(target.creatureId)?.id ||
+        pickDeterministicCreatureForXp(target.xpReward, target.id).id;
+      const timestamp =
+        target.completedAt || target.closedDate || target.createdAt || new Date().toISOString();
+      nextProf = {
+        ...profile,
+        archivedCreatureDefeats: {
+          ...(profile.archivedCreatureDefeats || {}),
+          [cid]: (profile.archivedCreatureDefeats?.[cid] || 0) + 1,
+        },
+        bestiaryDiscovered: profile.bestiaryDiscovered?.[cid]
+          ? profile.bestiaryDiscovered
+          : { ...(profile.bestiaryDiscovered || {}), [cid]: timestamp },
+      };
+      setProfile(nextProf);
+      await saveProfile(nextProf);
+    }
     const nextList = missions.filter((m) => m.id !== missionId);
     setMissions(nextList);
     await deleteMissionRecord(missionId);
     if (target?.goalId) {
-      await syncGoalFromMissions(target.goalId, nextList, profile, activityLogs);
+      await syncGoalFromMissions(target.goalId, nextList, nextProf, activityLogs);
     }
   };
 
@@ -849,7 +887,7 @@ export default function App() {
       closedDate: undefined,
       xpAwarded: false,
       bonusAwarded: false,
-      creatureId: pickRandomCreatureForXp(mission.xpReward).id,
+      creatureId: pickRandomCreatureForXp(mission.xpReward, getSmartCreatureCtx()).id,
       subMissions: mission.subMissions.map((s) => ({ ...s, completed: false })),
       createdDate: today,
       createdAt: new Date().toISOString(),
@@ -906,6 +944,7 @@ export default function App() {
       if (revertedMission.creatureId && updatedDiscovered[revertedMission.creatureId]) {
         const stillDefeated = hasAnyLiveDefeat({
           creatureId: revertedMission.creatureId,
+          profile,
           missions: nextMissions,
           habits,
           habitLogs,
@@ -1122,7 +1161,12 @@ export default function App() {
         weekdays: data.weekdays,
         weeklyTarget: data.weeklyTarget,
         intervalDays: data.intervalDays,
-        creatureId: resolveCreatureForEdit(existing.creatureId, fixedXp, false),
+        creatureId: resolveCreatureForEdit(
+          existing.creatureId,
+          fixedXp,
+          false,
+          getSmartCreatureCtx(existing.id)
+        ),
       };
       setHabits((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
       await upsertHabit(updated);
@@ -1138,7 +1182,7 @@ export default function App() {
         weekdays: data.weekdays,
         weeklyTarget: data.weeklyTarget,
         intervalDays: data.intervalDays,
-        creatureId: pickRandomCreatureForXp(fixedXp).id,
+        creatureId: pickRandomCreatureForXp(fixedXp, getSmartCreatureCtx()).id,
         createdDate: today,
         createdAt: new Date().toISOString(),
       };
@@ -1149,6 +1193,37 @@ export default function App() {
 
   const handleDeleteHabit = async (habitId: string) => {
     sound('delete');
+    const targetHabit = habits.find((h) => h.id === habitId);
+    const logsForHabit = habitLogs.filter((l) => l.habitId === habitId);
+    if (logsForHabit.length > 0) {
+      const nextArchived = { ...(profile.archivedCreatureDefeats || {}) };
+      const nextDiscovered = { ...(profile.bestiaryDiscovered || {}) };
+      const seenLogIds = new Set<string>();
+      const fallbackCid = targetHabit
+        ? getCreatureById(targetHabit.creatureId)?.id ||
+          pickDeterministicCreatureForXp(targetHabit.xpReward, targetHabit.id).id
+        : undefined;
+
+      for (const log of logsForHabit) {
+        if (seenLogIds.has(log.id)) continue;
+        seenLogIds.add(log.id);
+        const resolvedCid =
+          (log.creatureId && getCreatureById(log.creatureId)?.id) || fallbackCid;
+        if (!resolvedCid) continue;
+        nextArchived[resolvedCid] = (nextArchived[resolvedCid] || 0) + 1;
+        if (!nextDiscovered[resolvedCid]) {
+          nextDiscovered[resolvedCid] = log.completedAt || log.date || new Date().toISOString();
+        }
+      }
+
+      const nextProf: CharacterProfile = {
+        ...profile,
+        archivedCreatureDefeats: nextArchived,
+        bestiaryDiscovered: nextDiscovered,
+      };
+      setProfile(nextProf);
+      await saveProfile(nextProf);
+    }
     setHabits((prev) => prev.filter((h) => h.id !== habitId));
     setHabitLogs((prev) => prev.filter((l) => l.habitId !== habitId));
     await deleteHabitAndLogs(habitId);
@@ -1197,18 +1272,22 @@ export default function App() {
           nextAttrs.character = Math.max(0, (nextAttrs.character || 0) - 1);
         }
 
+        const logCreatureId =
+          (existingLog.creatureId && getCreatureById(existingLog.creatureId)?.id) ||
+          ensuredHabitCreatureId;
         const updatedDiscovered = { ...(profile.bestiaryDiscovered || {}) };
         let discoveryCleaned = false;
-        if (updatedDiscovered[ensuredHabitCreatureId]) {
+        if (updatedDiscovered[logCreatureId]) {
           const stillDefeated = hasAnyLiveDefeat({
-            creatureId: ensuredHabitCreatureId,
+            creatureId: logCreatureId,
+            profile,
             missions,
             habits,
             habitLogs: nextHabitLogs,
             goals,
           });
           if (!stillDefeated) {
-            delete updatedDiscovered[ensuredHabitCreatureId];
+            delete updatedDiscovered[logCreatureId];
             discoveryCleaned = true;
           }
         }
@@ -1242,6 +1321,7 @@ export default function App() {
         date: today,
         completedAt: nowIso,
         xpAwarded: habit.xpReward,
+        creatureId: ensuredHabitCreatureId,
       };
       setHabitLogs((prev) => [...prev, newLog]);
       await putHabitLog(newLog);
@@ -1334,7 +1414,8 @@ export default function App() {
         creatureId: resolveCreatureForEdit(
           existing.creatureId,
           targetXp,
-          existing.xpAwarded || existing.status === 'completed'
+          existing.xpAwarded || existing.status === 'completed',
+          getSmartCreatureCtx(existing.id)
         ),
       };
       setGoals((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
@@ -1353,7 +1434,7 @@ export default function App() {
         status: 'active',
         xpReward: fixedXp,
         xpAwarded: false,
-        creatureId: pickRandomCreatureForXp(fixedXp).id,
+        creatureId: pickRandomCreatureForXp(fixedXp, getSmartCreatureCtx()).id,
         createdAt: new Date().toISOString(),
       };
       setGoals((prev) => [created, ...prev]);
@@ -1363,6 +1444,25 @@ export default function App() {
 
   const handleDeleteGoal = async (goalId: string) => {
     sound('delete');
+    const target = goals.find((g) => g.id === goalId);
+    if (target?.status === 'completed') {
+      const cid =
+        getCreatureById(target.creatureId)?.id ||
+        pickDeterministicCreatureForXp(target.xpReward, target.id).id;
+      const timestamp = target.completedAt || target.createdAt || new Date().toISOString();
+      const nextProf: CharacterProfile = {
+        ...profile,
+        archivedCreatureDefeats: {
+          ...(profile.archivedCreatureDefeats || {}),
+          [cid]: (profile.archivedCreatureDefeats?.[cid] || 0) + 1,
+        },
+        bestiaryDiscovered: profile.bestiaryDiscovered?.[cid]
+          ? profile.bestiaryDiscovered
+          : { ...(profile.bestiaryDiscovered || {}), [cid]: timestamp },
+      };
+      setProfile(nextProf);
+      await saveProfile(nextProf);
+    }
     setGoals((prev) => prev.filter((g) => g.id !== goalId));
     await deleteGoalRecord(goalId);
     // Unlink any missions referencing this goal
@@ -1384,74 +1484,81 @@ export default function App() {
   };
 
   const handleCompleteGoal = async (goalId: string) => {
+    const lockKey = `goal_${goalId}`;
+    if (inFlightIdsRef.current.has(lockKey)) return;
     const goal = goals.find((g) => g.id === goalId);
     if (!goal || goal.status === 'completed') return;
 
-    const nowIso = new Date().toISOString();
-    const goalCreature =
-      getCreatureById(goal.creatureId) ||
-      pickDeterministicCreatureForXp(goal.xpReward, goal.id);
-    const shouldAward = !goal.xpAwarded && goal.xpReward > 0;
-    const updated: Goal = {
-      ...goal,
-      creatureId: goal.creatureId || goalCreature.id,
-      progress: 100,
-      status: 'completed',
-      xpAwarded: true,
-      completedAt: nowIso,
-    };
-    setGoals((prev) => prev.map((g) => (g.id === goalId ? updated : g)));
-    await upsertGoal(updated);
-    triggerDefeatAnim(goalId);
-
-    const isNewDiscovery = !profile.bestiaryDiscovered?.[goalCreature.id];
-    const nextDiscovered = isNewDiscovery
-      ? { ...(profile.bestiaryDiscovered || {}), [goalCreature.id]: nowIso }
-      : profile.bestiaryDiscovered;
-
-    if (shouldAward) {
-      sound(isNewDiscovery ? 'discovery' : 'defeat');
-      const today = getTodayKey();
-      const existingDay = activityLogs.find((a) => a.date === today) || {
-        date: today,
-        xpEarned: 0,
-        missionsCompleted: 0,
-        habitsCompleted: 0,
-        goalsCompleted: 0,
+    inFlightIdsRef.current.add(lockKey);
+    try {
+      const nowIso = new Date().toISOString();
+      const goalCreature =
+        getCreatureById(goal.creatureId) ||
+        pickDeterministicCreatureForXp(goal.xpReward, goal.id);
+      const shouldAward = !goal.xpAwarded && goal.xpReward > 0;
+      const updated: Goal = {
+        ...goal,
+        creatureId: goal.creatureId || goalCreature.id,
+        progress: 100,
+        status: 'completed',
+        xpAwarded: true,
+        completedAt: nowIso,
       };
-      const nextDay: ActivityLog = {
-        ...existingDay,
-        xpEarned: existingDay.xpEarned + goal.xpReward,
-        goalsCompleted: (existingDay.goalsCompleted || 0) + 1,
-      };
-      const nextLogs = activityLogs.some((a) => a.date === today)
-        ? activityLogs.map((a) => (a.date === today ? nextDay : a))
-        : [...activityLogs, nextDay];
-      setActivityLogs(nextLogs);
-      await upsertActivityLog(nextDay);
+      setGoals((prev) => prev.map((g) => (g.id === goalId ? updated : g)));
+      await upsertGoal(updated);
+      triggerDefeatAnim(goalId);
 
-      const nextProf: CharacterProfile = {
-        ...profile,
-        totalXp: profile.totalXp + goal.xpReward,
-        totalGoalsCompleted: profile.totalGoalsCompleted + 1,
-        bestiaryDiscovered: nextDiscovered,
-      };
-      await applyProgressionUpdates(profile, nextProf, nextLogs);
-      if (isNewDiscovery) {
+      const isNewDiscovery = !profile.bestiaryDiscovered?.[goalCreature.id];
+      const nextDiscovered = isNewDiscovery
+        ? { ...(profile.bestiaryDiscovered || {}), [goalCreature.id]: nowIso }
+        : profile.bestiaryDiscovered;
+
+      if (shouldAward) {
+        sound(isNewDiscovery ? 'discovery' : 'defeat');
+        const today = getTodayKey();
+        const existingDay = activityLogs.find((a) => a.date === today) || {
+          date: today,
+          xpEarned: 0,
+          missionsCompleted: 0,
+          habitsCompleted: 0,
+          goalsCompleted: 0,
+        };
+        const nextDay: ActivityLog = {
+          ...existingDay,
+          xpEarned: existingDay.xpEarned + goal.xpReward,
+          goalsCompleted: (existingDay.goalsCompleted || 0) + 1,
+        };
+        const nextLogs = activityLogs.some((a) => a.date === today)
+          ? activityLogs.map((a) => (a.date === today ? nextDay : a))
+          : [...activityLogs, nextDay];
+        setActivityLogs(nextLogs);
+        await upsertActivityLog(nextDay);
+
+        const nextProf: CharacterProfile = {
+          ...profile,
+          totalXp: profile.totalXp + goal.xpReward,
+          totalGoalsCompleted: profile.totalGoalsCompleted + 1,
+          bestiaryDiscovered: nextDiscovered,
+        };
+        await applyProgressionUpdates(profile, nextProf, nextLogs);
+        if (isNewDiscovery) {
+          setCreatureDiscoveryBanner({ creature: goalCreature });
+        }
+        setXpToast({ id: `goal_${goalId}_${Date.now()}`, message: `Goal Completed! +${goal.xpReward} XP` });
+      } else if (isNewDiscovery) {
+        sound('discovery');
+        const nextProf: CharacterProfile = {
+          ...profile,
+          bestiaryDiscovered: nextDiscovered,
+        };
+        setProfile(nextProf);
+        await saveProfile(nextProf);
         setCreatureDiscoveryBanner({ creature: goalCreature });
+      } else {
+        sound('complete');
       }
-      setXpToast({ id: `goal_${goalId}_${Date.now()}`, message: `Goal Completed! +${goal.xpReward} XP` });
-    } else if (isNewDiscovery) {
-      sound('discovery');
-      const nextProf: CharacterProfile = {
-        ...profile,
-        bestiaryDiscovered: nextDiscovered,
-      };
-      setProfile(nextProf);
-      await saveProfile(nextProf);
-      setCreatureDiscoveryBanner({ creature: goalCreature });
-    } else {
-      sound('complete');
+    } finally {
+      inFlightIdsRef.current.delete(lockKey);
     }
   };
 

@@ -399,14 +399,192 @@ export function getTierForXp(xpReward: number): BestiaryTier {
   return 1;
 }
 
+export type SmartCreatureContext = {
+  profile?: CharacterProfile;
+  missions?: Mission[];
+  habits?: Habit[];
+  habitLogs?: HabitLog[];
+  goals?: Goal[];
+  defeatsByCreature?: Record<string, number>;
+  excludeActivityId?: string;
+};
+
+function computeDefeatsMap(params: {
+  profile?: CharacterProfile;
+  missions?: Mission[];
+  habits?: Habit[];
+  habitLogs?: HabitLog[];
+  goals?: Goal[];
+}): {
+  defeatsMap: Record<string, number>;
+  earliestDateMap: Record<string, string>;
+} {
+  const { profile, missions = [], habits = [], habitLogs = [], goals = [] } = params;
+  const defeatsMap: Record<string, number> = {};
+  const earliestDateMap: Record<string, string> = {};
+
+  const recordHit = (creatureId: string | undefined, timestamp?: string) => {
+    if (!creatureId || !CREATURE_BY_ID[creatureId]) return;
+    defeatsMap[creatureId] = (defeatsMap[creatureId] || 0) + 1;
+    if (timestamp) {
+      const prev = earliestDateMap[creatureId];
+      if (!prev || timestamp < prev) {
+        earliestDateMap[creatureId] = timestamp;
+      }
+    }
+  };
+
+  const seenMissionIds = new Set<string>();
+  for (const m of missions) {
+    if (m.status === 'completed' && !seenMissionIds.has(m.id)) {
+      seenMissionIds.add(m.id);
+      recordHit(m.creatureId, m.completedAt || m.closedDate || m.createdAt);
+    }
+  }
+
+  const habitMap = new Map(habits.map((h) => [h.id, h]));
+  const seenHabitLogIds = new Set<string>();
+  for (const log of habitLogs) {
+    if (seenHabitLogIds.has(log.id)) continue;
+    seenHabitLogIds.add(log.id);
+    const habit = habitMap.get(log.habitId);
+    const resolvedCreatureId = log.creatureId || habit?.creatureId;
+    if (resolvedCreatureId) {
+      recordHit(resolvedCreatureId, log.completedAt || log.date);
+    }
+  }
+
+  const seenGoalIds = new Set<string>();
+  for (const g of goals) {
+    if (g.status === 'completed' && !seenGoalIds.has(g.id)) {
+      seenGoalIds.add(g.id);
+      recordHit(g.creatureId, g.completedAt || g.createdAt);
+    }
+  }
+
+  const archived = profile?.archivedCreatureDefeats || {};
+  for (const [creatureId, count] of Object.entries(archived)) {
+    if (CREATURE_BY_ID[creatureId] && typeof count === 'number' && count > 0) {
+      defeatsMap[creatureId] = (defeatsMap[creatureId] || 0) + Math.floor(count);
+    }
+  }
+
+  return { defeatsMap, earliestDateMap };
+}
+
 /**
- * Picks a random creature from the target tier (used when creating a new activity).
+ * Picks a creature from the target XP tier using smart variety weighting:
+ * 1. Filters strictly by XP tier.
+ * 2. Avoids creatures already assigned to active quests, habits, and goals.
+ * 3. Prioritises creatures with fewer historical defeats (no separate undiscovered bonus).
+ * 4. Applies a recency penalty to creatures assigned very recently.
+ * 5. Falls back to full tier pool if every creature in the tier is active.
  */
-export function pickRandomCreatureForXp(xpReward: number): BestiaryCreature {
+export function pickRandomCreatureForXp(
+  xpReward: number,
+  context?: SmartCreatureContext
+): BestiaryCreature {
   const tier = getTierForXp(xpReward);
-  const pool = CREATURES_BY_TIER[tier];
-  const idx = Math.floor(Math.random() * pool.length);
-  return pool[idx];
+  const tierPool = CREATURES_BY_TIER[tier];
+
+  if (!context) {
+    const idx = Math.floor(Math.random() * tierPool.length);
+    return tierPool[idx];
+  }
+
+  const {
+    profile,
+    missions = [],
+    habits = [],
+    habitLogs = [],
+    goals = [],
+    defeatsByCreature,
+    excludeActivityId,
+  } = context;
+
+  // Step 2: Avoid creatures already assigned to active activities (quests, habits, goals)
+  const activeCreatureIds = new Set<string>();
+  for (const m of missions) {
+    if (m.status === 'active' && m.id !== excludeActivityId && m.creatureId) {
+      activeCreatureIds.add(m.creatureId);
+    }
+  }
+  for (const h of habits) {
+    if (h.id !== excludeActivityId && h.creatureId) {
+      activeCreatureIds.add(h.creatureId);
+    }
+  }
+  for (const g of goals) {
+    if (g.status === 'active' && g.id !== excludeActivityId && g.creatureId) {
+      activeCreatureIds.add(g.creatureId);
+    }
+  }
+
+  const nonActiveCandidates = tierPool.filter((c) => !activeCreatureIds.has(c.id));
+  const candidates = nonActiveCandidates.length > 0 ? nonActiveCandidates : tierPool;
+
+  // Step 3: Historical defeat counts
+  const defeatsMap =
+    defeatsByCreature ||
+    computeDefeatsMap({ profile, missions, habits, habitLogs, goals }).defeatsMap;
+
+  // Step 4: Recent assignments within this tier from existing activity timestamps
+  const recentTierEntries: { creatureId: string; createdAt: string }[] = [];
+  for (const m of missions) {
+    if (m.id !== excludeActivityId && m.creatureId && CREATURE_BY_ID[m.creatureId]?.tier === tier) {
+      recentTierEntries.push({ creatureId: m.creatureId, createdAt: m.createdAt });
+    }
+  }
+  for (const h of habits) {
+    if (h.id !== excludeActivityId && h.creatureId && CREATURE_BY_ID[h.creatureId]?.tier === tier) {
+      recentTierEntries.push({ creatureId: h.creatureId, createdAt: h.createdAt });
+    }
+  }
+  for (const g of goals) {
+    if (g.id !== excludeActivityId && g.creatureId && CREATURE_BY_ID[g.creatureId]?.tier === tier) {
+      recentTierEntries.push({ creatureId: g.creatureId, createdAt: g.createdAt });
+    }
+  }
+
+  recentTierEntries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+  const recencyPenalties = [0.25, 0.45, 0.7, 0.85];
+  const recentPenaltyMap = new Map<string, number>();
+  let uniqueRank = 0;
+  for (const entry of recentTierEntries) {
+    if (recentPenaltyMap.has(entry.creatureId)) continue;
+    if (uniqueRank >= recencyPenalties.length) break;
+    recentPenaltyMap.set(entry.creatureId, recencyPenalties[uniqueRank]);
+    uniqueRank += 1;
+  }
+
+  // Step 5: Weighted random selection
+  const weights = candidates.map((c) => {
+    const defeats = defeatsMap[c.id] || 0;
+    const defeatWeight = 1 / (1 + defeats * 0.5);
+    const recencyFactor = recentPenaltyMap.get(c.id) ?? 1.0;
+    return defeatWeight * recencyFactor;
+  });
+
+  const firstWeight = weights[0];
+  const allEqual = weights.every((w) => Math.abs(w - firstWeight) < 1e-9);
+  if (allEqual) {
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  const totalWeight = weights.reduce((sum, w) => sum + w, 0);
+  if (totalWeight <= 0) {
+    return candidates[Math.floor(Math.random() * candidates.length)];
+  }
+
+  let roll = Math.random() * totalWeight;
+  for (let i = 0; i < candidates.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) {
+      return candidates[i];
+    }
+  }
+  return candidates[candidates.length - 1];
 }
 
 /**
@@ -426,13 +604,14 @@ export function pickDeterministicCreatureForXp(xpReward: number, seed: string): 
 
 /**
  * Resolves a creature assignment when editing an activity:
- * - Preserves existing creature if it still belongs to the target tier.
- * - Reassigns only when no valid creature is assigned or the XP tier changed.
+ * - Preserves existing creature if it still belongs to the target tier or is already completed.
+ * - Reassigns using smart variety only when no valid creature is assigned or the XP tier changed.
  */
 export function resolveCreatureForEdit(
   currentCreatureId: string | undefined,
   newXpReward: number,
-  alreadyCompleted: boolean
+  alreadyCompleted: boolean,
+  context?: SmartCreatureContext
 ): string {
   const existing = getCreatureById(currentCreatureId);
   if (alreadyCompleted && existing) {
@@ -442,7 +621,150 @@ export function resolveCreatureForEdit(
   if (existing && existing.tier === targetTier) {
     return existing.id;
   }
-  return pickRandomCreatureForXp(newXpReward).id;
+  return pickRandomCreatureForXp(newXpReward, context).id;
+}
+
+export type SlayerRankId =
+  | 'none'
+  | 'novice'
+  | 'skilled'
+  | 'veteran'
+  | 'elite'
+  | 'legendary';
+
+export interface SlayerRankInfo {
+  id: SlayerRankId;
+  label: string;
+  shortLabel: string;
+  color: string;
+  defeats: number;
+  isMastered: boolean;
+  nextRankLabel: string | null;
+  minDefeats: number;
+  nextThreshold: number | null;
+  remainingToNext: number;
+  progressCurrent: number;
+  progressTarget: number;
+  progressPercent: number;
+}
+
+/**
+ * Authoritative per-creature Slayer Rank calculation:
+ *   0       -> No Rank
+ *   1–4     -> Novice Slayer
+ *   5–14    -> Skilled Slayer
+ *   15–29   -> Veteran Slayer
+ *   30–49   -> Elite Slayer
+ *   50+     -> Legendary Master (MAX RANK — MASTERED)
+ */
+export function getSlayerRankInfo(rawDefeats: number): SlayerRankInfo {
+  const defeats = Math.max(0, Math.floor(rawDefeats));
+
+  if (defeats <= 0) {
+    return {
+      id: 'none',
+      label: 'No Rank',
+      shortLabel: 'Unranked',
+      color: '#989fb2',
+      defeats: 0,
+      isMastered: false,
+      nextRankLabel: 'Novice Slayer',
+      minDefeats: 0,
+      nextThreshold: 1,
+      remainingToNext: 1,
+      progressCurrent: 0,
+      progressTarget: 1,
+      progressPercent: 0,
+    };
+  }
+
+  if (defeats < 5) {
+    return {
+      id: 'novice',
+      label: 'Novice Slayer',
+      shortLabel: 'Novice',
+      color: '#34d399',
+      defeats,
+      isMastered: false,
+      nextRankLabel: 'Skilled Slayer',
+      minDefeats: 0,
+      nextThreshold: 5,
+      remainingToNext: 5 - defeats,
+      progressCurrent: defeats,
+      progressTarget: 5,
+      progressPercent: Math.round((defeats / 5) * 100),
+    };
+  }
+
+  if (defeats < 15) {
+    return {
+      id: 'skilled',
+      label: 'Skilled Slayer',
+      shortLabel: 'Skilled',
+      color: '#60a5fa',
+      defeats,
+      isMastered: false,
+      nextRankLabel: 'Veteran Slayer',
+      minDefeats: 5,
+      nextThreshold: 15,
+      remainingToNext: 15 - defeats,
+      progressCurrent: defeats,
+      progressTarget: 15,
+      progressPercent: Math.round(((defeats - 5) / 10) * 100),
+    };
+  }
+
+  if (defeats < 30) {
+    return {
+      id: 'veteran',
+      label: 'Veteran Slayer',
+      shortLabel: 'Veteran',
+      color: '#a78bfa',
+      defeats,
+      isMastered: false,
+      nextRankLabel: 'Elite Slayer',
+      minDefeats: 15,
+      nextThreshold: 30,
+      remainingToNext: 30 - defeats,
+      progressCurrent: defeats,
+      progressTarget: 30,
+      progressPercent: Math.round(((defeats - 15) / 15) * 100),
+    };
+  }
+
+  if (defeats < 50) {
+    return {
+      id: 'elite',
+      label: 'Elite Slayer',
+      shortLabel: 'Elite',
+      color: '#d4a64a',
+      defeats,
+      isMastered: false,
+      nextRankLabel: 'Legendary Master',
+      minDefeats: 30,
+      nextThreshold: 50,
+      remainingToNext: 50 - defeats,
+      progressCurrent: defeats,
+      progressTarget: 50,
+      progressPercent: Math.round(((defeats - 30) / 20) * 100),
+    };
+  }
+
+  return {
+    id: 'legendary',
+    label: 'Legendary Master',
+    shortLabel: 'Master',
+    color: '#f3c969',
+    defeats,
+    isMastered: true,
+    nextRankLabel: null,
+    minDefeats: 50,
+    nextThreshold: null,
+    remainingToNext: 0,
+    progressCurrent: defeats,
+    progressTarget: 50,
+    progressPercent: 100,
+  };
 }
 
 export interface CreatureBestiaryStats {
@@ -450,11 +772,12 @@ export interface CreatureBestiaryStats {
   discovered: boolean;
   defeats: number;
   firstDiscoveredAt?: string;
+  slayerRank: SlayerRankInfo;
 }
 
 /**
- * Derives Bestiary discovery & defeat counts directly from existing activity records
- * and completion history, combined with persisted discovery timestamps on profile.
+ * Derives Monster Codex discovery, defeat counts, and Slayer Ranks from
+ * activity completion history, archived completed records, and persisted discovery dates.
  */
 export function computeBestiaryStats(params: {
   profile: CharacterProfile;
@@ -465,45 +788,20 @@ export function computeBestiaryStats(params: {
   activityLogs?: ActivityLog[];
 }): {
   byCreature: Record<string, CreatureBestiaryStats>;
+  defeatsByCreature: Record<string, number>;
   discoveredCount: number;
   totalDefeats: number;
 } {
   const { profile, missions, habits, habitLogs, goals } = params;
   const persisted = profile.bestiaryDiscovered || {};
 
-  const defeatsMap: Record<string, number> = {};
-  const earliestDateMap: Record<string, string> = {};
-
-  const recordHit = (creatureId: string | undefined, timestamp?: string) => {
-    if (!creatureId || !CREATURE_BY_ID[creatureId]) return;
-    defeatsMap[creatureId] = (defeatsMap[creatureId] || 0) + 1;
-    if (timestamp) {
-      const prev = earliestDateMap[creatureId];
-      if (!prev || timestamp < prev) {
-        earliestDateMap[creatureId] = timestamp;
-      }
-    }
-  };
-
-  for (const m of missions) {
-    if (m.status === 'completed') {
-      recordHit(m.creatureId, m.completedAt || m.closedDate || m.createdAt);
-    }
-  }
-
-  const habitMap = new Map(habits.map((h) => [h.id, h]));
-  for (const log of habitLogs) {
-    const habit = habitMap.get(log.habitId);
-    if (habit) {
-      recordHit(habit.creatureId, log.completedAt || log.date);
-    }
-  }
-
-  for (const g of goals) {
-    if (g.status === 'completed') {
-      recordHit(g.creatureId, g.completedAt || g.createdAt);
-    }
-  }
+  const { defeatsMap, earliestDateMap } = computeDefeatsMap({
+    profile,
+    missions,
+    habits,
+    habitLogs,
+    goals,
+  });
 
   const byCreature: Record<string, CreatureBestiaryStats> = {};
   let discoveredCount = 0;
@@ -520,11 +818,13 @@ export function computeBestiaryStats(params: {
       discovered,
       defeats,
       firstDiscoveredAt: discovered ? firstDate : undefined,
+      slayerRank: getSlayerRankInfo(defeats),
     };
   }
 
   return {
     byCreature,
+    defeatsByCreature: defeatsMap,
     discoveredCount,
     totalDefeats,
   };
@@ -533,24 +833,32 @@ export function computeBestiaryStats(params: {
 export const CURRENT_BESTIARY_MIGRATION_VERSION = 1;
 
 /**
- * Checks whether a creature currently has at least one completed mission, habit log, or goal.
- * Used when undoing a same-day completion so accidental taps clean up cleanly.
+ * Checks whether a creature currently has at least one recorded defeat
+ * (active completed records, habit logs, or archived defeats).
  */
 export function hasAnyLiveDefeat(params: {
   creatureId: string;
+  profile?: CharacterProfile;
   missions: Mission[];
   habits: Habit[];
   habitLogs: HabitLog[];
   goals: Goal[];
 }): boolean {
-  const { creatureId, missions, habits, habitLogs, goals } = params;
+  const { creatureId, profile, missions, habits, habitLogs, goals } = params;
+  if ((profile?.archivedCreatureDefeats?.[creatureId] || 0) > 0) {
+    return true;
+  }
   if (missions.some((m) => m.status === 'completed' && m.creatureId === creatureId)) {
     return true;
   }
   const matchingHabitIds = new Set(
     habits.filter((h) => h.creatureId === creatureId).map((h) => h.id)
   );
-  if (matchingHabitIds.size > 0 && habitLogs.some((l) => matchingHabitIds.has(l.habitId))) {
+  if (
+    habitLogs.some(
+      (l) => l.creatureId === creatureId || (!l.creatureId && matchingHabitIds.has(l.habitId))
+    )
+  ) {
     return true;
   }
   if (goals.some((g) => g.status === 'completed' && g.creatureId === creatureId)) {
@@ -627,14 +935,21 @@ export function migrateBestiaryRecords(data: {
   const habitMap = new Map(habits.map((h) => [h.id, h]));
   for (const log of data.habitLogs) {
     const habit = habitMap.get(log.habitId);
-    if (habit) {
-      ensureDiscovered(habit.creatureId, log.completedAt || log.date);
+    const resolvedCreatureId = log.creatureId || habit?.creatureId;
+    if (resolvedCreatureId) {
+      ensureDiscovered(resolvedCreatureId, log.completedAt || log.date);
     }
   }
 
   for (const g of goals) {
     if (g.status === 'completed') {
       ensureDiscovered(g.creatureId, g.completedAt || g.createdAt);
+    }
+  }
+
+  for (const [creatureId, count] of Object.entries(data.profile.archivedCreatureDefeats || {})) {
+    if (typeof count === 'number' && count > 0) {
+      ensureDiscovered(creatureId, data.profile.createdAt);
     }
   }
 
@@ -678,4 +993,5 @@ export function migrateBestiaryRecords(data: {
     goals,
   };
 }
+
 

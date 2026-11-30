@@ -105,6 +105,7 @@ export interface HabitLog {
   date: string; // YYYY-MM-DD
   completedAt: string;
   xpAwarded: number;
+  creatureId?: string;
 }
 
 export type GoalTerm = 'short' | 'medium' | 'long';
@@ -175,6 +176,7 @@ export interface CharacterProfile {
   xpMigrationVersion?: number;
   bestiaryDiscovered?: Record<string, string>; // creatureId -> ISO timestamp
   bestiaryMigrationVersion?: number;
+  archivedCreatureDefeats?: Record<string, number>; // defeats preserved if completed records are deleted
   settings: AppSettings;
   createdAt: string;
 }

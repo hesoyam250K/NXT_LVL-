@@ -58,6 +58,7 @@ export function createDefaultProfile(): CharacterProfile {
     xpMigrationVersion: CURRENT_XP_MIGRATION_VERSION,
     bestiaryDiscovered: {},
     bestiaryMigrationVersion: CURRENT_BESTIARY_MIGRATION_VERSION,
+    archivedCreatureDefeats: {},
     settings: {
       theme: 'charcoal-emerald',
       soundEnabled: true,
@@ -151,6 +152,7 @@ function normalizeProfile(raw: CharacterProfile): CharacterProfile {
     xpMigrationVersion: raw.xpMigrationVersion,
     bestiaryDiscovered: { ...(raw.bestiaryDiscovered || {}) },
     bestiaryMigrationVersion: raw.bestiaryMigrationVersion,
+    archivedCreatureDefeats: { ...(raw.archivedCreatureDefeats || {}) },
     gender: migrated.gender,
     archetype: migrated.archetype,
     needsCharacterSelection: migrated.needsCharacterSelection,
