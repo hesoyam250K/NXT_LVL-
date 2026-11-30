@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight } from 'lucide-react';
 import { ActivityLog, Goal, Habit, HabitLog, Mission } from '../types/rpg';
 import {
   formatShortDate,
@@ -17,6 +17,7 @@ interface CalendarViewProps {
   habitLogs: HabitLog[];
   goals: Goal[];
   activityLogs: ActivityLog[];
+  onBack?: () => void;
 }
 
 export const CalendarView: React.FC<CalendarViewProps> = ({
@@ -25,6 +26,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   habitLogs,
   goals,
   activityLogs,
+  onBack,
 }) => {
   const today = getTodayKey();
   const now = new Date();
@@ -79,17 +81,29 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            setViewYear(now.getFullYear());
-            setViewMonth(now.getMonth());
-            setSelectedDate(today);
-          }}
-          className="rpg-btn text-xs min-h-[38px] px-3"
-        >
-          Today
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="rpg-btn text-xs min-h-[38px] px-2.5"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setViewYear(now.getFullYear());
+              setViewMonth(now.getMonth());
+              setSelectedDate(today);
+            }}
+            className="rpg-btn text-xs min-h-[38px] px-3"
+          >
+            Today
+          </button>
+        </div>
       </div>
 
       {/* Month Grid */}

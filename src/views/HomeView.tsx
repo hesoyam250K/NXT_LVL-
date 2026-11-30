@@ -11,18 +11,18 @@ import {
 } from 'lucide-react';
 import {
   ActivityLog,
+  AppSection,
   CharacterProfile,
   Goal,
   Habit,
   HabitLog,
   Mission,
-  NavTab,
-  QuestsSubTab,
   WeeklyBoss,
   WeeklyBossState,
 } from '../types/rpg';
 import { addDays, formatShortDate, getTodayKey, isHabitScheduledOnDate } from '../utils/date';
 import { getCharacterById } from '../utils/characters';
+import { WEEKLY_ADVERSARY_ENABLED } from '../utils/boss';
 import {
   ACHIEVEMENTS,
   ATTRIBUTE_META,
@@ -51,7 +51,7 @@ interface HomeViewProps {
   onToggleMission: (missionId: string) => void;
   onUndoMission: (missionId: string) => void;
   onToggleHabitToday: (habitId: string) => void;
-  onNavigate: (tab: NavTab, questsSub?: QuestsSubTab) => void;
+  onNavigate: (tab: AppSection) => void;
 }
 
 export const HomeView: React.FC<HomeViewProps> = ({
@@ -375,7 +375,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             <button
               type="button"
-              onClick={() => onNavigate('quests', 'missions')}
+              onClick={() => onNavigate('quests')}
               className="min-h-[36px] px-2 -mr-2 inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] shrink-0 cursor-pointer"
             >
               <span>View all ({activeMissionsCount})</span>
@@ -388,7 +388,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               Pin up to 3 important quests from{' '}
               <button
                 type="button"
-                onClick={() => onNavigate('quests', 'missions')}
+                onClick={() => onNavigate('quests')}
                 className="underline text-[var(--rpg-gold-hi)] cursor-pointer"
               >
                 Quests
@@ -578,7 +578,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="pt-1 flex items-center justify-between text-xs text-[var(--rpg-muted)]">
           <button
             type="button"
-            onClick={() => onNavigate('quests', 'goals')}
+            onClick={() => onNavigate('goals')}
             className="inline-flex items-center gap-1.5 hover:text-[var(--rpg-text)] cursor-pointer py-1"
           >
             <Target className="w-3.5 h-3.5 text-[var(--rpg-gold)]" />
@@ -595,14 +595,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* E. Secondary / Subordinate: Weekly Adversary & Recent Milestone */}
-      <WeeklyAdversaryWidget
-        boss={weeklyBoss}
-        state={weeklyBossState}
-        weeklyCompletionsCount={weeklyCompletionsCount}
-        onClaimReward={onClaimWeeklyBossReward}
-        onOpenCard={onOpenVictoryCard}
-      />
+      {/* E. Secondary / Subordinate: Weekly Adversary (feature-flagged) & Recent Milestone */}
+      {WEEKLY_ADVERSARY_ENABLED && (
+        <WeeklyAdversaryWidget
+          boss={weeklyBoss}
+          state={weeklyBossState}
+          weeklyCompletionsCount={weeklyCompletionsCount}
+          onClaimReward={onClaimWeeklyBossReward}
+          onOpenCard={onOpenVictoryCard}
+        />
+      )}
 
       {latestAchievement && (
         <button

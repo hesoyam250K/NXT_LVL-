@@ -1,6 +1,8 @@
 import { WeeklyBoss } from '../types/rpg';
 import { addDays, diffDays, getStartOfWeekKey, getTodayKey, parseDateKey } from './date';
 
+export const WEEKLY_ADVERSARY_ENABLED = false;
+
 export const WEEKLY_BOSS_CATALOG: WeeklyBoss[] = [
   {
     id: 'chronos',

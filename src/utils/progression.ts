@@ -1,8 +1,11 @@
 import {
   AchievementDef,
+  ActivityDifficulty,
   ActivityLog,
   AttributeKey,
   CharacterProfile,
+  Goal,
+  Habit,
   Mission,
   MissionDifficulty,
   RankTier,
@@ -10,11 +13,29 @@ import {
 } from '../types/rpg';
 import { addDays, getTodayKey } from './date';
 
+export const CURRENT_XP_MIGRATION_VERSION = 1;
+
+export const DIFFICULTY_ORDER: ActivityDifficulty[] = ['easy', 'normal', 'hard', 'epic'];
+
 export const DIFFICULTY_XP: Record<MissionDifficulty, number> = {
   easy: 10,
   normal: 25,
   hard: 50,
   epic: 100,
+};
+
+export const GOAL_DIFFICULTY_XP: Record<ActivityDifficulty, number> = {
+  easy: 50,
+  normal: 100,
+  hard: 250,
+  epic: 500,
+};
+
+export const HABIT_DIFFICULTY_XP: Record<ActivityDifficulty, number> = {
+  easy: 10,
+  normal: 15,
+  hard: 25,
+  epic: 40,
 };
 
 export const DIFFICULTY_ATTR_POINTS: Record<MissionDifficulty, number> = {
@@ -36,6 +57,156 @@ export const DIFFICULTY_META: Record<
   hard: { label: 'Hard', xp: 50, attrPts: 4, color: '#d4a64a' },
   epic: { label: 'Epic', xp: 100, attrPts: 8, color: '#a78bfa' },
 };
+
+export const GOAL_DIFFICULTY_META: Record<
+  ActivityDifficulty,
+  { label: string; xp: number; color: string }
+> = {
+  easy: { label: 'Easy', xp: 50, color: '#34d399' },
+  normal: { label: 'Normal', xp: 100, color: '#60a5fa' },
+  hard: { label: 'Hard', xp: 250, color: '#d4a64a' },
+  epic: { label: 'Epic', xp: 500, color: '#a78bfa' },
+};
+
+export const HABIT_DIFFICULTY_META: Record<
+  ActivityDifficulty,
+  { label: string; xp: number; color: string }
+> = {
+  easy: { label: 'Easy', xp: 10, color: '#34d399' },
+  normal: { label: 'Normal', xp: 15, color: '#60a5fa' },
+  hard: { label: 'Hard', xp: 25, color: '#d4a64a' },
+  epic: { label: 'Epic', xp: 40, color: '#a78bfa' },
+};
+
+/**
+ * Maps any historical/custom XP value to the nearest permitted fixed difficulty & XP.
+ * On ties, strict `<` comparison preserves the lower reward first (easy -> normal -> hard -> epic).
+ */
+export function resolveNearestFixedReward(
+  xpValue: number | undefined,
+  xpTable: Record<ActivityDifficulty, number>,
+  existingDifficulty?: ActivityDifficulty
+): { difficulty: ActivityDifficulty; xpReward: number } {
+  if (typeof xpValue === 'number' && Number.isFinite(xpValue)) {
+    let bestDiff: ActivityDifficulty = 'easy';
+    let bestDist = Infinity;
+
+    for (const diff of DIFFICULTY_ORDER) {
+      const targetXp = xpTable[diff];
+      const dist = Math.abs(xpValue - targetXp);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestDiff = diff;
+      }
+    }
+
+    return {
+      difficulty: bestDiff,
+      xpReward: xpTable[bestDiff],
+    };
+  }
+
+  const fallbackDiff: ActivityDifficulty =
+    existingDifficulty && existingDifficulty in xpTable ? existingDifficulty : 'normal';
+  return {
+    difficulty: fallbackDiff,
+    xpReward: xpTable[fallbackDiff],
+  };
+}
+
+/**
+ * One-time safe migration converting legacy custom XP values on missions, goals, and habits
+ * to their nearest fixed difficulty rewards without altering earned character XP, levels, or logs.
+ */
+export function migrateCustomXpRecords(data: {
+  profile: CharacterProfile;
+  missions: Mission[];
+  habits: Habit[];
+  goals: Goal[];
+}): {
+  migrated: boolean;
+  profile: CharacterProfile;
+  changedMissions: Mission[];
+  changedHabits: Habit[];
+  changedGoals: Goal[];
+  missions: Mission[];
+  habits: Habit[];
+  goals: Goal[];
+} {
+  if ((data.profile.xpMigrationVersion ?? 0) >= CURRENT_XP_MIGRATION_VERSION) {
+    return {
+      migrated: false,
+      profile: data.profile,
+      changedMissions: [],
+      changedHabits: [],
+      changedGoals: [],
+      missions: data.missions,
+      habits: data.habits,
+      goals: data.goals,
+    };
+  }
+
+  const changedMissions: Mission[] = [];
+  const missions = data.missions.map((m) => {
+    const resolved = resolveNearestFixedReward(m.xpReward, DIFFICULTY_XP, m.difficulty);
+    if (m.difficulty !== resolved.difficulty || m.xpReward !== resolved.xpReward) {
+      const next: Mission = {
+        ...m,
+        difficulty: resolved.difficulty,
+        xpReward: resolved.xpReward,
+      };
+      changedMissions.push(next);
+      return next;
+    }
+    return m;
+  });
+
+  const changedHabits: Habit[] = [];
+  const habits = data.habits.map((h) => {
+    const resolved = resolveNearestFixedReward(h.xpReward, HABIT_DIFFICULTY_XP, h.difficulty);
+    if (h.difficulty !== resolved.difficulty || h.xpReward !== resolved.xpReward) {
+      const next: Habit = {
+        ...h,
+        difficulty: resolved.difficulty,
+        xpReward: resolved.xpReward,
+      };
+      changedHabits.push(next);
+      return next;
+    }
+    return h;
+  });
+
+  const changedGoals: Goal[] = [];
+  const goals = data.goals.map((g) => {
+    const resolved = resolveNearestFixedReward(g.xpReward, GOAL_DIFFICULTY_XP, g.difficulty);
+    if (g.difficulty !== resolved.difficulty || g.xpReward !== resolved.xpReward) {
+      const next: Goal = {
+        ...g,
+        difficulty: resolved.difficulty,
+        xpReward: resolved.xpReward,
+      };
+      changedGoals.push(next);
+      return next;
+    }
+    return g;
+  });
+
+  const profile: CharacterProfile = {
+    ...data.profile,
+    xpMigrationVersion: CURRENT_XP_MIGRATION_VERSION,
+  };
+
+  return {
+    migrated: true,
+    profile,
+    changedMissions,
+    changedHabits,
+    changedGoals,
+    missions,
+    habits,
+    goals,
+  };
+}
 
 export const CATEGORY_META = {
   main: { label: 'Main Quest', shortLabel: 'Main' },

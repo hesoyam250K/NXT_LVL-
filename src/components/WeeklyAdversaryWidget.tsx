@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Shield, Swords, Trophy } from 'lucide-react';
 import { WeeklyBoss, WeeklyBossState } from '../types/rpg';
-import { getWeekCycleBounds } from '../utils/boss';
+import { getWeekCycleBounds, WEEKLY_ADVERSARY_ENABLED } from '../utils/boss';
 import { ComicStar } from './ComicAccents';
 
 interface WeeklyAdversaryWidgetProps {
@@ -20,6 +20,8 @@ export const WeeklyAdversaryWidget: React.FC<WeeklyAdversaryWidgetProps> = ({
   onOpenCard,
 }) => {
   const [expanded, setExpanded] = useState(false);
+
+  if (!WEEKLY_ADVERSARY_ENABLED) return null;
 
   const hpPct = Math.max(
     0,

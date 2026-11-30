@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ChevronUp } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -37,6 +37,7 @@ interface StatsViewProps {
   habitLogs: HabitLog[];
   goals: Goal[];
   activityLogs: ActivityLog[];
+  onBack?: () => void;
 }
 
 export const StatsView: React.FC<StatsViewProps> = ({
@@ -45,6 +46,7 @@ export const StatsView: React.FC<StatsViewProps> = ({
   habitLogs,
   goals,
   activityLogs,
+  onBack,
 }) => {
   const today = getTodayKey();
   const levelState = calculateLevelState(profile.totalXp);
@@ -123,14 +125,27 @@ export const StatsView: React.FC<StatsViewProps> = ({
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-xl font-extrabold text-[var(--rpg-text)]">
-          Stats
-        </h1>
-        <HandUnderline color="var(--rpg-accent)" className="w-16" />
-        <p className="text-xs text-[var(--rpg-muted)] mt-0.5">
-          Your progress, weekly trends, and earned badges
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="font-display text-xl font-extrabold text-[var(--rpg-text)]">
+            Statistics
+          </h1>
+          <HandUnderline color="var(--rpg-accent)" className="w-20" />
+          <p className="text-xs text-[var(--rpg-muted)] mt-0.5">
+            Your progress, weekly trends, and earned badges
+          </p>
+        </div>
+
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="rpg-btn text-xs min-h-[40px] px-3 shrink-0"
+          >
+            <ArrowLeft className="w-4 h-4 text-[var(--rpg-accent-hi)]" />
+            <span>Back to You</span>
+          </button>
+        )}
       </div>
 
       {/* Overview KPI Grid */}

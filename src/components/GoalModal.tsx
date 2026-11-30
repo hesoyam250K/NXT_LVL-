@@ -1,7 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Check } from 'lucide-react';
-import { Goal, GoalStatus, GoalTerm } from '../types/rpg';
-import { GOAL_CATEGORIES } from '../utils/progression';
+import { ActivityDifficulty, Goal, GoalStatus, GoalTerm } from '../types/rpg';
+import {
+  DIFFICULTY_ORDER,
+  GOAL_CATEGORIES,
+  GOAL_DIFFICULTY_META,
+  GOAL_DIFFICULTY_XP,
+  resolveNearestFixedReward,
+} from '../utils/progression';
 import { BottomSheetModal } from './BottomSheetModal';
 import { CustomSelect } from './CustomSelect';
 import { CustomDatePicker } from './CustomDatePicker';
@@ -16,6 +22,7 @@ interface GoalModalProps {
     description: string;
     term: GoalTerm;
     category: string;
+    difficulty: ActivityDifficulty;
     targetDate?: string;
     progress: number;
     useAutoProgress: boolean;
@@ -39,12 +46,17 @@ export const GoalModal: React.FC<GoalModalProps> = ({
   const [progress, setProgress] = useState(0);
   const [useAutoProgress, setUseAutoProgress] = useState(true);
   const [status, setStatus] = useState<GoalStatus>('active');
-  const [xpReward, setXpReward] = useState(100);
+  const [difficulty, setDifficulty] = useState<ActivityDifficulty>('normal');
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
     if (editingGoal) {
+      const resolved = resolveNearestFixedReward(
+        editingGoal.xpReward,
+        GOAL_DIFFICULTY_XP,
+        editingGoal.difficulty
+      );
       setTitle(editingGoal.title);
       setDescription(editingGoal.description);
       setTerm(editingGoal.term);
@@ -55,7 +67,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
       setProgress(editingGoal.progress);
       setUseAutoProgress(editingGoal.useAutoProgress);
       setStatus(editingGoal.status);
-      setXpReward(editingGoal.xpReward);
+      setDifficulty(resolved.difficulty);
     } else {
       setTitle('');
       setDescription('');
@@ -66,7 +78,7 @@ export const GoalModal: React.FC<GoalModalProps> = ({
       setProgress(0);
       setUseAutoProgress(true);
       setStatus('active');
-      setXpReward(100);
+      setDifficulty('normal');
     }
     setError('');
   }, [isOpen, editingGoal]);
@@ -83,17 +95,19 @@ export const GoalModal: React.FC<GoalModalProps> = ({
     const finalCat =
       category === 'Custom' ? customCategory.trim() || 'Personal' : category;
 
+    const isClaimed = Boolean(editingGoal?.xpAwarded);
     onSave({
       id: editingGoal?.id,
       title: trimmed,
       description: description.trim(),
       term,
       category: finalCat,
+      difficulty,
       targetDate: targetDate || undefined,
       progress: Math.max(0, Math.min(100, progress)),
       useAutoProgress,
-      status: progress >= 100 ? 'completed' : status,
-      xpReward: Math.max(0, Math.min(1000, Math.round(xpReward || 0))),
+      status: editingGoal?.status === 'completed' ? 'completed' : status,
+      xpReward: isClaimed ? editingGoal!.xpReward : GOAL_DIFFICULTY_XP[difficulty],
     });
     onClose();
   };
@@ -205,41 +219,69 @@ export const GoalModal: React.FC<GoalModalProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-xs font-display font-bold text-[var(--rpg-muted)] mb-1.5">
-              Completion XP (0–500)
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
+              Difficulty &amp; XP
             </label>
-            <input
-              type="number"
-              min={0}
-              max={500}
-              step={25}
-              value={xpReward}
-              onChange={(e) => setXpReward(Number(e.target.value))}
-              className="w-full min-h-[44px] rpg-panel-inner px-3 font-mono-num text-base sm:text-sm text-[var(--rpg-gold-hi)] focus:outline-none focus:border-[var(--rpg-gold)]"
-            />
+            <span className="font-pixel text-xs font-bold text-[var(--rpg-gold-hi)] font-mono-num">
+              {editingGoal?.xpAwarded
+                ? `Claimed (+${editingGoal.xpReward} XP)`
+                : `+${GOAL_DIFFICULTY_XP[difficulty]} XP`}
+            </span>
           </div>
+          <div className="grid grid-cols-4 gap-2">
+            {DIFFICULTY_ORDER.map((diff) => {
+              const meta = GOAL_DIFFICULTY_META[diff];
+              const active = difficulty === diff;
+              return (
+                <button
+                  key={diff}
+                  type="button"
+                  disabled={Boolean(editingGoal?.xpAwarded)}
+                  onClick={() => setDifficulty(diff)}
+                  className={`min-h-[48px] px-1.5 py-1.5 text-xs border-2 flex flex-col items-center justify-center cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                    active
+                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)]'
+                  }`}
+                >
+                  <span className="font-display font-bold text-xs" style={{ color: meta.color }}>
+                    {meta.label}
+                  </span>
+                  <span className="font-pixel text-[10px] font-mono-num text-[var(--rpg-muted)]">
+                    {meta.xp} XP
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
-                Initial Progress
-              </label>
-              <span className="font-pixel text-xs text-[var(--rpg-gold-hi)] font-mono-num">
-                {progress}%
-              </span>
-            </div>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={progress}
-              onChange={(e) => setProgress(Number(e.target.value))}
-              className="w-full accent-[var(--rpg-gold)] cursor-pointer mt-2.5"
-            />
+        <div>
+          <div className="flex items-center justify-between mb-1.5">
+            <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
+              {editingGoal ? 'Progress' : 'Initial Progress'}
+            </label>
+            <span className="font-pixel text-xs text-[var(--rpg-gold-hi)] font-mono-num">
+              {editingGoal?.status === 'completed' ? 100 : progress}%
+            </span>
           </div>
+          <input
+            type="range"
+            min={0}
+            max={95}
+            step={5}
+            disabled={editingGoal?.status === 'completed'}
+            value={editingGoal?.status === 'completed' ? 95 : Math.min(95, progress)}
+            onChange={(e) => setProgress(Number(e.target.value))}
+            className="w-full accent-[var(--rpg-gold)] cursor-pointer disabled:opacity-50"
+          />
+          {!editingGoal && (
+            <p className="text-[11px] text-[var(--rpg-muted)] mt-1">
+              Complete the goal from the Goals screen when finished to claim its XP reward.
+            </p>
+          )}
         </div>
 
         <div className="pt-1">

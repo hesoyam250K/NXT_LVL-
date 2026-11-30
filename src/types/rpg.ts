@@ -1,5 +1,5 @@
-export type NavTab = 'home' | 'quests' | 'habits' | 'character' | 'stats';
-export type QuestsSubTab = 'missions' | 'goals' | 'calendar';
+export type NavTab = 'home' | 'quests' | 'habits' | 'goals' | 'character';
+export type AppSection = NavTab | 'stats' | 'calendar';
 
 export type Gender = 'male' | 'female';
 export type FemaleArchetypeId =
@@ -48,8 +48,9 @@ export interface WeeklyBossState {
 
 export type AttributeKey = 'mind' | 'body' | 'soul' | 'heart' | 'character' | 'social';
 
+export type ActivityDifficulty = 'easy' | 'normal' | 'hard' | 'epic';
 export type MissionCategory = 'main' | 'side' | 'daily';
-export type MissionDifficulty = 'easy' | 'normal' | 'hard' | 'epic';
+export type MissionDifficulty = ActivityDifficulty;
 export type MissionStatus = 'active' | 'completed' | 'missed' | 'expired' | 'abandoned';
 
 export interface SubMission {
@@ -85,6 +86,7 @@ export interface Habit {
   id: string;
   title: string;
   description: string;
+  difficulty?: ActivityDifficulty;
   xpReward: number;
   attribute: AttributeKey;
   scheduleType: HabitScheduleType;
@@ -112,6 +114,7 @@ export interface Goal {
   description: string;
   term: GoalTerm;
   category: string;
+  difficulty?: ActivityDifficulty;
   targetDate?: string; // YYYY-MM-DD
   progress: number; // 0-100
   useAutoProgress: boolean;
@@ -166,6 +169,7 @@ export interface CharacterProfile {
   totalGoalsCompleted: number;
   mainQuestsWithSubsCompleted: number;
   lastProcessedDate: string; // YYYY-MM-DD for local midnight checks
+  xpMigrationVersion?: number;
   settings: AppSettings;
   createdAt: string;
 }

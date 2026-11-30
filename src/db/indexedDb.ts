@@ -9,6 +9,10 @@ import {
 } from '../types/rpg';
 import { getTodayKey } from '../utils/date';
 import { resolveMigratedIdentity } from '../utils/characters';
+import {
+  CURRENT_XP_MIGRATION_VERSION,
+  migrateCustomXpRecords,
+} from '../utils/progression';
 
 const DB_NAME = 'nxtlvl_rpg_db';
 const DB_VERSION = 1;
@@ -47,6 +51,7 @@ export function createDefaultProfile(): CharacterProfile {
     totalGoalsCompleted: 0,
     mainQuestsWithSubsCompleted: 0,
     lastProcessedDate: getTodayKey(),
+    xpMigrationVersion: CURRENT_XP_MIGRATION_VERSION,
     settings: {
       theme: 'charcoal-emerald',
       soundEnabled: true,
@@ -137,6 +142,7 @@ function normalizeProfile(raw: CharacterProfile): CharacterProfile {
   return {
     ...def,
     ...raw,
+    xpMigrationVersion: raw.xpMigrationVersion,
     gender: migrated.gender,
     archetype: migrated.archetype,
     needsCharacterSelection: migrated.needsCharacterSelection,
@@ -175,19 +181,48 @@ export async function loadAllData(): Promise<LoadedRpgState> {
   await txDone(tx);
 
   let profile = profiles.find((p) => p.id === 'hero');
+  let finalMissions = missions;
+  let finalHabits = habits;
+  let finalGoals = goals;
+
   if (!profile) {
     profile = createDefaultProfile();
     await saveProfile(profile);
   } else {
     profile = normalizeProfile(profile);
+    const xpMigration = migrateCustomXpRecords({
+      profile,
+      missions,
+      habits,
+      goals,
+    });
+    if (xpMigration.migrated) {
+      profile = xpMigration.profile;
+      finalMissions = xpMigration.missions;
+      finalHabits = xpMigration.habits;
+      finalGoals = xpMigration.goals;
+
+      const writeTx = db.transaction(
+        [STORES.PROFILE, STORES.MISSIONS, STORES.HABITS, STORES.GOALS],
+        'readwrite'
+      );
+      writeTx.objectStore(STORES.PROFILE).put(profile);
+      const misStore = writeTx.objectStore(STORES.MISSIONS);
+      for (const m of xpMigration.changedMissions) misStore.put(m);
+      const habStore = writeTx.objectStore(STORES.HABITS);
+      for (const h of xpMigration.changedHabits) habStore.put(h);
+      const golStore = writeTx.objectStore(STORES.GOALS);
+      for (const g of xpMigration.changedGoals) golStore.put(g);
+      await txDone(writeTx);
+    }
   }
 
   return {
     profile,
-    missions: missions.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    habits: habits.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    missions: finalMissions.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    habits: finalHabits.sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     habitLogs,
-    goals: goals.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    goals: finalGoals.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     activityLogs,
   };
 }

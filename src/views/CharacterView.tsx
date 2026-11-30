@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Download, Edit2, Settings } from 'lucide-react';
+import { BarChart3, Check, ChevronDown, ChevronUp, Download, Edit2 } from 'lucide-react';
 import {
   ActivityLog,
   ArchetypeId,
@@ -30,7 +30,7 @@ interface CharacterViewProps {
   onUpdateName: (name: string) => void;
   onUpdateCharacter: (gender: Gender, archetype: ArchetypeId) => void;
   onSelectTitle: (title: string) => void;
-  onOpenSettings: () => void;
+  onOpenStats: () => void;
   onOpenCard: () => void;
 }
 
@@ -40,7 +40,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
   onUpdateName,
   onUpdateCharacter,
   onSelectTitle,
-  onOpenSettings,
+  onOpenStats,
   onOpenCard,
 }) => {
   const [editingName, setEditingName] = useState(false);
@@ -95,11 +95,11 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* Quick Access Actions */}
+      {/* Quick Access Actions: Statistics | Export Card */}
       <div className="grid grid-cols-2 gap-2.5">
-        <button type="button" onClick={onOpenSettings} className="rpg-btn w-full">
-          <Settings className="w-4 h-4 text-[var(--rpg-accent-hi)]" />
-          <span>Settings &amp; Theme</span>
+        <button type="button" onClick={onOpenStats} className="rpg-btn w-full">
+          <BarChart3 className="w-4 h-4 text-[var(--rpg-accent-hi)]" />
+          <span>Statistics</span>
         </button>
         <button type="button" onClick={onOpenCard} className="rpg-btn rpg-btn-gold w-full">
           <Download className="w-4 h-4" />

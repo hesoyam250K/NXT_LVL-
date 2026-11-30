@@ -1,16 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  BarChart3,
   Calendar,
   CheckSquare,
   Home,
   ScrollText,
   Settings,
+  Target,
   User,
 } from 'lucide-react';
 import {
+  ActivityDifficulty,
   ActivityLog,
   AppBackupPayload,
+  AppSection,
   AppSettings,
   ArchetypeId,
   AttributeKey,
@@ -26,7 +28,6 @@ import {
   MissionCategory,
   MissionDifficulty,
   NavTab,
-  QuestsSubTab,
   SubMission,
   WeeklyBossState,
 } from './types/rpg';
@@ -35,6 +36,7 @@ import {
   getCurrentWeeklyBoss,
   getWeekCycleBounds,
   getWeekKey,
+  WEEKLY_ADVERSARY_ENABLED,
 } from './utils/boss';
 import { CardGeneratorModal } from './components/CardGeneratorModal';
 import {
@@ -63,7 +65,10 @@ import {
   calculateLevelState,
   calculateStreaks,
   DIFFICULTY_ATTR_POINTS,
+  DIFFICULTY_XP,
   evaluateProgressionMilestones,
+  GOAL_DIFFICULTY_XP,
+  HABIT_DIFFICULTY_XP,
   MAIN_QUEST_BONUS_ATTR,
   MAIN_QUEST_BONUS_XP,
   processMidnightTransitions,
@@ -96,7 +101,7 @@ const NAV_ITEMS: {
   { id: 'home', label: 'Home', Icon: Home },
   { id: 'quests', label: 'Quests', Icon: ScrollText },
   { id: 'habits', label: 'Habits', Icon: CheckSquare },
-  { id: 'stats', label: 'Stats', Icon: BarChart3 },
+  { id: 'goals', label: 'Goals', Icon: Target },
   { id: 'character', label: 'You', Icon: User },
 ];
 
@@ -104,9 +109,9 @@ const NAV_ORDER: NavTab[] = NAV_ITEMS.map((item) => item.id);
 
 export default function App() {
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [activeSection, setActiveSection] = useState<AppSection>('home');
+  const [lastNavTab, setLastNavTab] = useState<NavTab>('home');
   const [slideDir, setSlideDir] = useState<'left' | 'right' | null>(null);
-  const [questsSubTab, setQuestsSubTab] = useState<QuestsSubTab>('missions');
 
   const swipeContainerRef = useRef<HTMLDivElement | null>(null);
   const suppressClickRef = useRef(false);
@@ -176,12 +181,15 @@ export default function App() {
     };
   });
 
-  // Only count completions inside the current local Monday–Sunday week
-  const weeklyCompletionsCount = activityLogs
-    .filter((a) => a.date >= weekStart && a.date <= weekEnd)
-    .reduce((acc, a) => acc + (a.missionsCompleted || 0) + (a.habitsCompleted || 0), 0);
+  // Only count completions inside the current local Monday–Sunday week (used when Weekly Adversary is active)
+  const weeklyCompletionsCount = WEEKLY_ADVERSARY_ENABLED
+    ? activityLogs
+        .filter((a) => a.date >= weekStart && a.date <= weekEnd)
+        .reduce((acc, a) => acc + (a.missionsCompleted || 0) + (a.habitsCompleted || 0), 0)
+    : 0;
 
   useEffect(() => {
+    if (!WEEKLY_ADVERSARY_ENABLED) return;
     const damage = weeklyCompletionsCount * BOSS_DAMAGE_PER_COMPLETION;
     const nextHp = Math.max(0, currentBoss.maxHealth - damage);
     const isDefeated = nextHp <= 0;
@@ -308,23 +316,27 @@ export default function App() {
     [profile.settings.soundEnabled, profile.settings.soundVolume]
   );
 
-  const navigateToTab = useCallback(
-    (nextTab: NavTab, questsSub?: QuestsSubTab) => {
-      if (questsSub) {
-        setQuestsSubTab(questsSub);
+  const navigateToSection = useCallback(
+    (nextSection: AppSection) => {
+      if (nextSection === activeSection) return;
+      const prevIdx = NAV_ORDER.indexOf(activeSection as NavTab);
+      const nextIdx = NAV_ORDER.indexOf(nextSection as NavTab);
+      if (prevIdx !== -1 && nextIdx !== -1) {
+        setSlideDir(nextIdx > prevIdx ? 'right' : 'left');
+      } else {
+        setSlideDir(null);
       }
-      if (nextTab === activeTab) return;
-      const prevIdx = NAV_ORDER.indexOf(activeTab);
-      const nextIdx = NAV_ORDER.indexOf(nextTab);
-      setSlideDir(nextIdx > prevIdx ? 'right' : 'left');
-      setActiveTab(nextTab);
+      if (NAV_ORDER.includes(nextSection as NavTab)) {
+        setLastNavTab(nextSection as NavTab);
+      }
+      setActiveSection(nextSection);
       window.scrollTo({ top: 0, behavior: 'auto' });
       // Clear slideDir after animation completes so no permanent transform locks scrolling!
       window.setTimeout(() => {
         setSlideDir(null);
       }, 220);
     },
-    [activeTab]
+    [activeSection]
   );
 
   const anyModalOpen =
@@ -336,6 +348,8 @@ export default function App() {
     levelUpTarget !== null ||
     Boolean(profile.onboarded && profile.needsCharacterSelection);
 
+  const isPrimarySwipeable = NAV_ORDER.includes(activeSection as NavTab);
+
   const resetSwipeTransform = useCallback((animate = true) => {
     const el = swipeContainerRef.current;
     if (!el) return;
@@ -345,7 +359,7 @@ export default function App() {
 
   const handleTouchStart = useCallback(
     (e: React.TouchEvent<HTMLElement>) => {
-      if (anyModalOpen || e.touches.length !== 1) {
+      if (anyModalOpen || !isPrimarySwipeable || e.touches.length !== 1) {
         touchStateRef.current = null;
         return;
       }
@@ -411,7 +425,7 @@ export default function App() {
 
       if (state.lock === 'horizontal') {
         state.lastDx = dx;
-        const idx = NAV_ORDER.indexOf(activeTab);
+        const idx = NAV_ORDER.indexOf(activeSection as NavTab);
         const atBoundary =
           (idx === 0 && dx > 0) || (idx === NAV_ORDER.length - 1 && dx < 0);
         const offset = atBoundary
@@ -423,7 +437,7 @@ export default function App() {
         }
       }
     },
-    [activeTab]
+    [activeSection]
   );
 
   const handleTouchEnd = useCallback(
@@ -445,8 +459,9 @@ export default function App() {
       const dx = state.lastDx;
       const elapsed = Math.max(1, performance.now() - state.startTime);
       const velocity = Math.abs(dx) / elapsed;
-      const idx = NAV_ORDER.indexOf(activeTab);
+      const idx = NAV_ORDER.indexOf(activeSection as NavTab);
       const shouldSwitch =
+        idx !== -1 &&
         e.type === 'touchend' &&
         (Math.abs(dx) >= 54 || (Math.abs(dx) >= 28 && velocity >= 0.3));
 
@@ -455,14 +470,14 @@ export default function App() {
       if (shouldSwitch) {
         if (dx < 0 && idx < NAV_ORDER.length - 1) {
           sound('click');
-          navigateToTab(NAV_ORDER[idx + 1]);
+          navigateToSection(NAV_ORDER[idx + 1]);
         } else if (dx > 0 && idx > 0) {
           sound('click');
-          navigateToTab(NAV_ORDER[idx - 1]);
+          navigateToSection(NAV_ORDER[idx - 1]);
         }
       }
     },
-    [activeTab, navigateToTab, resetSwipeTransform, sound]
+    [activeSection, navigateToSection, resetSwipeTransform, sound]
   );
 
   const handleMainClickCapture = useCallback((e: React.MouseEvent<HTMLElement>) => {
@@ -589,7 +604,9 @@ export default function App() {
   );
 
   const handleClaimWeeklyBossReward = async () => {
-    if (weeklyBossState.rewardClaimed || !weeklyBossState.defeated) return;
+    if (!WEEKLY_ADVERSARY_ENABLED || weeklyBossState.rewardClaimed || !weeklyBossState.defeated) {
+      return;
+    }
     sound('levelUp');
     const gainedXp = currentBoss.rewardXp;
     const nextProf: CharacterProfile = {
@@ -651,6 +668,7 @@ export default function App() {
   }) => {
     sound('click');
     const today = getTodayKey();
+    const fixedXp = DIFFICULTY_XP[data.difficulty];
 
     if (data.id) {
       const existing = missions.find((m) => m.id === data.id);
@@ -661,7 +679,7 @@ export default function App() {
         description: data.description,
         category: data.category,
         difficulty: data.difficulty,
-        xpReward: existing.xpAwarded ? existing.xpReward : data.xpReward,
+        xpReward: existing.xpAwarded ? existing.xpReward : fixedXp,
         attribute: data.attribute,
         deadline: data.deadline,
         goalId: data.goalId,
@@ -681,7 +699,7 @@ export default function App() {
         description: data.description,
         category: data.category,
         difficulty: data.difficulty,
-        xpReward: data.xpReward,
+        xpReward: fixedXp,
         attribute: data.attribute,
         deadline: data.deadline,
         goalId: data.goalId,
@@ -942,6 +960,7 @@ export default function App() {
     id?: string;
     title: string;
     description: string;
+    difficulty: ActivityDifficulty;
     xpReward: number;
     attribute: AttributeKey;
     scheduleType: HabitScheduleType;
@@ -951,6 +970,7 @@ export default function App() {
   }) => {
     sound('click');
     const today = getTodayKey();
+    const fixedXp = HABIT_DIFFICULTY_XP[data.difficulty];
     if (data.id) {
       const existing = habits.find((h) => h.id === data.id);
       if (!existing) return;
@@ -958,7 +978,8 @@ export default function App() {
         ...existing,
         title: data.title,
         description: data.description,
-        xpReward: data.xpReward,
+        difficulty: data.difficulty,
+        xpReward: fixedXp,
         attribute: data.attribute,
         scheduleType: data.scheduleType,
         weekdays: data.weekdays,
@@ -972,7 +993,8 @@ export default function App() {
         id: `hab_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         title: data.title,
         description: data.description,
-        xpReward: data.xpReward,
+        difficulty: data.difficulty,
+        xpReward: fixedXp,
         attribute: data.attribute,
         scheduleType: data.scheduleType,
         weekdays: data.weekdays,
@@ -1106,6 +1128,7 @@ export default function App() {
     description: string;
     term: GoalTerm;
     category: string;
+    difficulty: ActivityDifficulty;
     targetDate?: string;
     progress: number;
     useAutoProgress: boolean;
@@ -1113,6 +1136,7 @@ export default function App() {
     xpReward: number;
   }) => {
     sound('click');
+    const fixedXp = GOAL_DIFFICULTY_XP[data.difficulty];
     if (data.id) {
       const existing = goals.find((g) => g.id === data.id);
       if (!existing) return;
@@ -1122,11 +1146,12 @@ export default function App() {
         description: data.description,
         term: data.term,
         category: data.category,
+        difficulty: existing.xpAwarded ? existing.difficulty || data.difficulty : data.difficulty,
         targetDate: data.targetDate,
         progress: existing.xpAwarded ? 100 : data.progress,
         useAutoProgress: data.useAutoProgress,
         status: existing.status === 'completed' ? 'completed' : data.status,
-        xpReward: existing.xpAwarded ? existing.xpReward : data.xpReward,
+        xpReward: existing.xpAwarded ? existing.xpReward : fixedXp,
       };
       setGoals((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
       await upsertGoal(updated);
@@ -1137,11 +1162,12 @@ export default function App() {
         description: data.description,
         term: data.term,
         category: data.category,
+        difficulty: data.difficulty,
         targetDate: data.targetDate,
-        progress: data.progress,
+        progress: Math.min(95, data.progress),
         useAutoProgress: data.useAutoProgress,
-        status: data.progress >= 100 ? 'completed' : data.status,
-        xpReward: data.xpReward,
+        status: 'active',
+        xpReward: fixedXp,
         xpAwarded: false,
         createdAt: new Date().toISOString(),
       };
@@ -1299,7 +1325,8 @@ export default function App() {
     setHabitLogs(fresh.habitLogs);
     setGoals(fresh.goals);
     setActivityLogs(fresh.activityLogs);
-    setActiveTab('home');
+    setActiveSection('home');
+    setLastNavTab('home');
   };
 
   if (loading) {
@@ -1326,7 +1353,7 @@ export default function App() {
             type="button"
             onClick={() => {
               sound('click');
-              navigateToTab('home');
+              navigateToSection('home');
             }}
             className="font-display font-extrabold text-base sm:text-lg tracking-tight text-[var(--rpg-accent-hi)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[44px]"
           >
@@ -1337,14 +1364,15 @@ export default function App() {
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
             {NAV_ITEMS.map(({ id, label }) => {
-              const active = activeTab === id;
+              const active =
+                activeSection === id || (activeSection === 'stats' && id === 'character');
               return (
                 <button
                   key={id}
                   type="button"
                   onClick={() => {
                     sound('click');
-                    navigateToTab(id);
+                    navigateToSection(id);
                   }}
                   className={`min-h-[38px] px-3 text-sm font-display font-bold whitespace-nowrap shrink-0 border-b-2 transition-colors ${
                     active
@@ -1366,10 +1394,10 @@ export default function App() {
               type="button"
               onClick={() => {
                 sound('click');
-                navigateToTab('quests', 'calendar');
+                navigateToSection(activeSection === 'calendar' ? lastNavTab : 'calendar');
               }}
               className={`min-h-[44px] min-w-[44px] flex items-center justify-center transition-colors ${
-                activeTab === 'quests' && questsSubTab === 'calendar'
+                activeSection === 'calendar'
                   ? 'text-[var(--rpg-accent-hi)]'
                   : 'text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]'
               }`}
@@ -1414,7 +1442,7 @@ export default function App() {
       >
         <div
           ref={swipeContainerRef}
-          key={activeTab}
+          key={activeSection}
           className={
             slideDir === 'right'
               ? 'animate-slide-right'
@@ -1423,7 +1451,7 @@ export default function App() {
               : undefined
           }
         >
-        {activeTab === 'home' && (
+        {activeSection === 'home' && (
           <HomeView
             profile={profile}
             missions={missions}
@@ -1451,96 +1479,37 @@ export default function App() {
             onToggleMission={(id) => void handleToggleMission(id)}
             onUndoMission={(id) => void handleUndoMission(id)}
             onToggleHabitToday={(id) => void handleToggleHabitToday(id)}
-            onNavigate={(tab, questsSub) => {
+            onNavigate={(sec) => {
               sound('click');
-              navigateToTab(tab, questsSub);
+              navigateToSection(sec);
             }}
           />
         )}
 
-        {activeTab === 'quests' && (
-          <div className="space-y-4">
-            {/* Quests Section Sub-Navigation: Quests | Goals | Calendar */}
-            <div className="rpg-panel p-1.5 grid grid-cols-3 gap-1.5">
-              {(
-                [
-                  { id: 'missions', label: 'Quests' },
-                  { id: 'goals', label: 'Goals' },
-                  { id: 'calendar', label: 'Calendar' },
-                ] as const
-              ).map((sub) => (
-                <button
-                  key={sub.id}
-                  type="button"
-                  onClick={() => {
-                    sound('click');
-                    setQuestsSubTab(sub.id);
-                  }}
-                  className={`min-h-[40px] text-xs font-display font-bold border-2 transition-colors ${
-                    questsSubTab === sub.id
-                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
-                  }`}
-                >
-                  {sub.label}
-                </button>
-              ))}
-            </div>
-
-            {questsSubTab === 'missions' && (
-              <MissionsView
-                missions={missions}
-                goals={goals}
-                onNewMission={(cat) => {
-                  setEditingMission(null);
-                  setDefaultMissionCategory(cat || 'daily');
-                  setMissionModalOpen(true);
-                }}
-                onEditMission={(m) => {
-                  setEditingMission(m);
-                  setMissionModalOpen(true);
-                }}
-                onDeleteMission={(id) => void handleDeleteMission(id)}
-                onAbandonMission={(id) => void handleAbandonMission(id)}
-                onRequeueDailyMission={(m) => void handleRequeueDailyMission(m)}
-                onToggleMission={(id) => void handleToggleMission(id)}
-                onUndoMission={(id) => void handleUndoMission(id)}
-                onTogglePriority={(id) => void handleTogglePriority(id)}
-                onToggleSubMission={(mid, sid) => void handleToggleSubMission(mid, sid)}
-              />
-            )}
-
-            {questsSubTab === 'goals' && (
-              <GoalsView
-                goals={goals}
-                missions={missions}
-                onNewGoal={() => {
-                  setEditingGoal(null);
-                  setGoalModalOpen(true);
-                }}
-                onEditGoal={(g) => {
-                  setEditingGoal(g);
-                  setGoalModalOpen(true);
-                }}
-                onDeleteGoal={(id) => void handleDeleteGoal(id)}
-                onUpdateGoalProgress={(id, pct) => void handleUpdateGoalProgress(id, pct)}
-                onCompleteGoal={(id) => void handleCompleteGoal(id)}
-              />
-            )}
-
-            {questsSubTab === 'calendar' && (
-              <CalendarView
-                missions={missions}
-                habits={habits}
-                habitLogs={habitLogs}
-                goals={goals}
-                activityLogs={activityLogs}
-              />
-            )}
-          </div>
+        {activeSection === 'quests' && (
+          <MissionsView
+            missions={missions}
+            goals={goals}
+            onNewMission={(cat) => {
+              setEditingMission(null);
+              setDefaultMissionCategory(cat || 'daily');
+              setMissionModalOpen(true);
+            }}
+            onEditMission={(m) => {
+              setEditingMission(m);
+              setMissionModalOpen(true);
+            }}
+            onDeleteMission={(id) => void handleDeleteMission(id)}
+            onAbandonMission={(id) => void handleAbandonMission(id)}
+            onRequeueDailyMission={(m) => void handleRequeueDailyMission(m)}
+            onToggleMission={(id) => void handleToggleMission(id)}
+            onUndoMission={(id) => void handleUndoMission(id)}
+            onTogglePriority={(id) => void handleTogglePriority(id)}
+            onToggleSubMission={(mid, sid) => void handleToggleSubMission(mid, sid)}
+          />
         )}
 
-        {activeTab === 'habits' && (
+        {activeSection === 'habits' && (
           <HabitsView
             habits={habits}
             habitLogs={habitLogs}
@@ -1557,27 +1526,66 @@ export default function App() {
           />
         )}
 
-        {activeTab === 'stats' && (
-          <StatsView
-            profile={profile}
-            habits={habits}
-            habitLogs={habitLogs}
+        {activeSection === 'goals' && (
+          <GoalsView
             goals={goals}
-            activityLogs={activityLogs}
+            missions={missions}
+            onNewGoal={() => {
+              setEditingGoal(null);
+              setGoalModalOpen(true);
+            }}
+            onEditGoal={(g) => {
+              setEditingGoal(g);
+              setGoalModalOpen(true);
+            }}
+            onDeleteGoal={(id) => void handleDeleteGoal(id)}
+            onUpdateGoalProgress={(id, pct) => void handleUpdateGoalProgress(id, pct)}
+            onCompleteGoal={(id) => void handleCompleteGoal(id)}
           />
         )}
 
-        {activeTab === 'character' && (
+        {activeSection === 'character' && (
           <CharacterView
             profile={profile}
             activityLogs={activityLogs}
             onUpdateName={(name) => void handleUpdateName(name)}
             onUpdateCharacter={(g, a) => void handleUpdateCharacter(g, a)}
             onSelectTitle={(t) => void handleSelectTitle(t)}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenStats={() => {
+              sound('click');
+              navigateToSection('stats');
+            }}
             onOpenCard={() => {
               setCardModalType('character');
               setCardModalOpen(true);
+            }}
+          />
+        )}
+
+        {activeSection === 'stats' && (
+          <StatsView
+            profile={profile}
+            habits={habits}
+            habitLogs={habitLogs}
+            goals={goals}
+            activityLogs={activityLogs}
+            onBack={() => {
+              sound('click');
+              navigateToSection('character');
+            }}
+          />
+        )}
+
+        {activeSection === 'calendar' && (
+          <CalendarView
+            missions={missions}
+            habits={habits}
+            habitLogs={habitLogs}
+            goals={goals}
+            activityLogs={activityLogs}
+            onBack={() => {
+              sound('click');
+              navigateToSection(lastNavTab);
             }}
           />
         )}
@@ -1591,7 +1599,8 @@ export default function App() {
       >
         <div className="grid grid-cols-5 h-14">
           {NAV_ITEMS.map(({ id, label, Icon }) => {
-            const active = activeTab === id;
+            const active =
+              activeSection === id || (activeSection === 'stats' && id === 'character');
             return (
               <button
                 key={id}
@@ -1599,7 +1608,7 @@ export default function App() {
                 aria-current={active ? 'page' : undefined}
                 onClick={() => {
                   sound('click');
-                  navigateToTab(id);
+                  navigateToSection(id);
                 }}
                 className={`relative min-h-[48px] px-1 flex flex-col items-center justify-center gap-1 transition-colors border-t-2 ${
                   active

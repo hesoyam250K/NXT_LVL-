@@ -1,7 +1,15 @@
 import React, { useEffect, useState } from 'react';
-import { AttributeKey, Habit, HabitScheduleType } from '../types/rpg';
+import { ActivityDifficulty, AttributeKey, Habit, HabitScheduleType } from '../types/rpg';
 import { WEEKDAY_SHORT } from '../utils/date';
-import { ATTRIBUTE_KEYS, ATTRIBUTE_META, suggestAttributeForTitle } from '../utils/progression';
+import {
+  ATTRIBUTE_KEYS,
+  ATTRIBUTE_META,
+  DIFFICULTY_ORDER,
+  HABIT_DIFFICULTY_META,
+  HABIT_DIFFICULTY_XP,
+  resolveNearestFixedReward,
+  suggestAttributeForTitle,
+} from '../utils/progression';
 import { BottomSheetModal } from './BottomSheetModal';
 import { CustomSelect } from './CustomSelect';
 
@@ -14,6 +22,7 @@ interface HabitModalProps {
     id?: string;
     title: string;
     description: string;
+    difficulty: ActivityDifficulty;
     xpReward: number;
     attribute: AttributeKey;
     scheduleType: HabitScheduleType;
@@ -32,7 +41,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
 }) => {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [xpReward, setXpReward] = useState(15);
+  const [difficulty, setDifficulty] = useState<ActivityDifficulty>('normal');
   const [attribute, setAttribute] = useState<AttributeKey>('character');
   const [attrManuallySet, setAttrManuallySet] = useState(false);
   const [scheduleType, setScheduleType] = useState<HabitScheduleType>('daily');
@@ -44,9 +53,14 @@ export const HabitModal: React.FC<HabitModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     if (editingHabit) {
+      const resolved = resolveNearestFixedReward(
+        editingHabit.xpReward,
+        HABIT_DIFFICULTY_XP,
+        editingHabit.difficulty
+      );
       setTitle(editingHabit.title);
       setDescription(editingHabit.description);
-      setXpReward(editingHabit.xpReward);
+      setDifficulty(resolved.difficulty);
       setAttribute(editingHabit.attribute);
       setAttrManuallySet(true);
       setScheduleType(editingHabit.scheduleType);
@@ -56,7 +70,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
     } else {
       setTitle('');
       setDescription('');
-      setXpReward(15);
+      setDifficulty('normal');
       setAttribute('character');
       setAttrManuallySet(false);
       setScheduleType('daily');
@@ -98,7 +112,8 @@ export const HabitModal: React.FC<HabitModalProps> = ({
       id: editingHabit?.id,
       title: trimmed,
       description: description.trim(),
-      xpReward: Math.max(5, Math.min(200, Math.round(xpReward || 15))),
+      difficulty,
+      xpReward: HABIT_DIFFICULTY_XP[difficulty],
       attribute,
       scheduleType,
       weekdays: scheduleType === 'daily' ? [0, 1, 2, 3, 4, 5, 6] : weekdays,
@@ -160,37 +175,37 @@ export const HabitModal: React.FC<HabitModalProps> = ({
         <div>
           <div className="flex items-center justify-between mb-1.5">
             <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
-              XP Reward
+              Difficulty &amp; XP
             </label>
             <span className="font-pixel text-xs font-bold text-[var(--rpg-gold-hi)] font-mono-num">
-              +{xpReward}XP
+              +{HABIT_DIFFICULTY_XP[difficulty]} XP
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-2 mb-2">
-            {[10, 15, 25, 40].map((val) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setXpReward(val)}
-                className={`min-h-[40px] font-pixel text-[11px] font-mono-num border-2 cursor-pointer ${
-                  xpReward === val
-                    ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                    : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
-                }`}
-              >
-                {val} XP
-              </button>
-            ))}
+          <div className="grid grid-cols-4 gap-2">
+            {DIFFICULTY_ORDER.map((diff) => {
+              const meta = HABIT_DIFFICULTY_META[diff];
+              const active = difficulty === diff;
+              return (
+                <button
+                  key={diff}
+                  type="button"
+                  onClick={() => setDifficulty(diff)}
+                  className={`min-h-[48px] px-1.5 py-1.5 text-xs border-2 flex flex-col items-center justify-center cursor-pointer ${
+                    active
+                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                      : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)]'
+                  }`}
+                >
+                  <span className="font-display font-bold text-xs" style={{ color: meta.color }}>
+                    {meta.label}
+                  </span>
+                  <span className="font-pixel text-[10px] font-mono-num text-[var(--rpg-muted)]">
+                    {meta.xp} XP
+                  </span>
+                </button>
+              );
+            })}
           </div>
-          <input
-            type="range"
-            min={5}
-            max={100}
-            step={5}
-            value={Math.min(100, xpReward)}
-            onChange={(e) => setXpReward(Number(e.target.value))}
-            className="w-full accent-[var(--rpg-accent)] cursor-pointer"
-          />
         </div>
 
         <div>

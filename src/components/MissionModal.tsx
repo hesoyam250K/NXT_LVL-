@@ -56,8 +56,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<MissionCategory>(defaultCategory);
   const [difficulty, setDifficulty] = useState<MissionDifficulty>('normal');
-  const [xpReward, setXpReward] = useState<number>(25);
-  const [customXpEdited, setCustomXpEdited] = useState(false);
   const [attribute, setAttribute] = useState<AttributeKey>('character');
   const [attrManuallySet, setAttrManuallySet] = useState(false);
   const [deadline, setDeadline] = useState('');
@@ -74,8 +72,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setDescription(editingMission.description);
       setCategory(editingMission.category);
       setDifficulty(editingMission.difficulty);
-      setXpReward(editingMission.xpReward);
-      setCustomXpEdited(editingMission.xpReward !== DIFFICULTY_XP[editingMission.difficulty]);
       setAttribute(editingMission.attribute);
       setAttrManuallySet(true);
       setDeadline(editingMission.deadline || '');
@@ -87,8 +83,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setDescription('');
       setCategory(defaultCategory);
       setDifficulty('normal');
-      setXpReward(DIFFICULTY_XP.normal);
-      setCustomXpEdited(false);
       setAttribute('character');
       setAttrManuallySet(false);
       setDeadline('');
@@ -114,9 +108,6 @@ export const MissionModal: React.FC<MissionModalProps> = ({
 
   const handleDifficultyChange = (diff: MissionDifficulty) => {
     setDifficulty(diff);
-    if (!customXpEdited) {
-      setXpReward(DIFFICULTY_XP[diff]);
-    }
   };
 
   const handleAddSub = () => {
@@ -140,14 +131,14 @@ export const MissionModal: React.FC<MissionModalProps> = ({
       setError('Enter a mission title.');
       return;
     }
-    const safeXp = Math.max(5, Math.min(500, Math.round(xpReward || DIFFICULTY_XP[difficulty])));
+    const fixedXp = DIFFICULTY_XP[difficulty];
     onSave({
       id: editingMission?.id,
       title: trimmed,
       description: description.trim(),
       category,
       difficulty,
-      xpReward: safeXp,
+      xpReward: fixedXp,
       attribute,
       deadline: deadline || undefined,
       goalId: goalId || undefined,
@@ -244,11 +235,11 @@ export const MissionModal: React.FC<MissionModalProps> = ({
             <label className="text-xs font-display font-bold text-[var(--rpg-muted)]">
               Difficulty &amp; XP
             </label>
-            <span className="text-[11px] text-[var(--rpg-muted)]">
-              Editable reward
+            <span className="font-pixel text-xs font-bold text-[var(--rpg-gold-hi)] font-mono-num">
+              +{DIFFICULTY_XP[difficulty]} XP
             </span>
           </div>
-          <div className="grid grid-cols-4 gap-2 mb-2.5">
+          <div className="grid grid-cols-4 gap-2">
             {(['easy', 'normal', 'hard', 'epic'] as MissionDifficulty[]).map((diff) => {
               const meta = DIFFICULTY_META[diff];
               const active = difficulty === diff;
@@ -257,7 +248,7 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                   key={diff}
                   type="button"
                   onClick={() => handleDifficultyChange(diff)}
-                  className={`min-h-[44px] px-1.5 py-1 text-xs border-2 flex flex-col items-center justify-center cursor-pointer ${
+                  className={`min-h-[48px] px-1.5 py-1.5 text-xs border-2 flex flex-col items-center justify-center cursor-pointer ${
                     active
                       ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)]'
                       : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)]'
@@ -267,39 +258,11 @@ export const MissionModal: React.FC<MissionModalProps> = ({
                     {meta.label}
                   </span>
                   <span className="font-pixel text-[10px] font-mono-num text-[var(--rpg-muted)]">
-                    {DIFFICULTY_XP[diff]}XP
+                    {DIFFICULTY_XP[diff]} XP
                   </span>
                 </button>
               );
             })}
-          </div>
-
-          <div className="flex items-center gap-2">
-            <label className="text-xs text-[var(--rpg-muted)] shrink-0">Custom XP:</label>
-            <input
-              type="number"
-              min={5}
-              max={500}
-              step={5}
-              value={xpReward}
-              onChange={(e) => {
-                setCustomXpEdited(true);
-                setXpReward(Number(e.target.value));
-              }}
-              className="w-24 min-h-[42px] rpg-panel-inner px-2.5 font-mono-num text-base sm:text-sm text-[var(--rpg-gold-hi)] focus:outline-none focus:border-[var(--rpg-gold)]"
-            />
-            {customXpEdited && (
-              <button
-                type="button"
-                onClick={() => {
-                  setCustomXpEdited(false);
-                  setXpReward(DIFFICULTY_XP[difficulty]);
-                }}
-                className="text-xs text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] underline cursor-pointer"
-              >
-                Reset default
-              </button>
-            )}
           </div>
         </div>
 
