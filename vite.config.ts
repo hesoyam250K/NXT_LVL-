@@ -12,14 +12,14 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: ['favicon.ico', 'favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'og-image.png'],
         manifest: {
           id: '/',
           name: 'NXT LVL — Life RPG',
           short_name: 'NXT LVL',
           description: 'Your life is your greatest game. Complete quests, habits, and goals to level up.',
-          theme_color: '#0e0f14',
-          background_color: '#0e0f14',
+          theme_color: '#0c0b12',
+          background_color: '#0c0b12',
           display: 'standalone',
           orientation: 'portrait-primary',
           start_url: '/',
