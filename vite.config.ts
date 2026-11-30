@@ -6,13 +6,33 @@ import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
+  const pkgPath = path.resolve(process.cwd(), 'package.json');
+  const pkgVersion = (() => {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
+      return parsed.version && parsed.version !== '0.0.0' ? parsed.version : '1.0.0';
+    } catch {
+      return '1.0.0';
+    }
+  })();
+  const vercelSha = process.env.VERCEL_GIT_COMMIT_SHA?.trim();
+  const buildTime = new Date().toISOString();
+  const compactTime = buildTime.slice(0, 16).replace(/[-:T]/g, '');
+  const buildId = vercelSha
+    ? `v${pkgVersion}-${vercelSha.slice(0, 7)}`
+    : `v${pkgVersion}-${compactTime}`;
+
   return {
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_BUILD_TIME__: JSON.stringify(buildTime),
+    },
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'og-image.png'],
+        registerType: 'prompt',
+        includeAssets: ['nxt-lvl-logo.jpg', 'favicon.ico', 'favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'og-image.png'],
         manifest: {
           id: '/',
           name: 'NXT LVL — Life RPG',
@@ -46,7 +66,9 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          clientsClaim: true,
+          cleanupOutdatedCaches: true,
+          globPatterns: ['**/*.{js,css,html,ico,png,jpg,svg,woff,woff2}'],
           globIgnores: ['**/assets/aistudio/**'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [

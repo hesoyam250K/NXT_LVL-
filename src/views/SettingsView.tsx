@@ -1,10 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
   Download,
   Play,
+  RefreshCw,
   RotateCcw,
   Upload,
   Volume2,
@@ -14,6 +15,9 @@ import { AppBackupPayload, AppSettings, ThemeId } from '../types/rpg';
 import { THEME_OPTIONS } from '../utils/progression';
 import { playSound } from '../utils/sound';
 import { validateBackupPayload } from '../db/indexedDb';
+import { APP_BUILD_ID } from '../utils/appVersion';
+import { usePWAUpdate } from '../hooks/usePWAUpdate';
+import { BrandLogo } from '../components/BrandLogo';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { BottomSheetModal } from '../components/BottomSheetModal';
 
@@ -46,6 +50,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     'missions' | 'habits' | 'goals' | 'stats' | 'all' | null
   >(null);
   const [resetInput, setResetInput] = useState('');
+  const {
+    status: updateStatus,
+    message: updateMessage,
+    hasWaitingUpdate,
+    isChecking: isCheckingUpdate,
+    isInstalling: isInstallingUpdate,
+    isBusy: isUpdatingApp,
+    checkForUpdate,
+    resetTransientStatus,
+  } = usePWAUpdate();
+
+  useEffect(() => {
+    if (!isOpen) {
+      resetTransientStatus();
+    }
+  }, [isOpen, resetTransientStatus]);
 
   if (!isOpen) return null;
 
@@ -258,6 +278,63 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               Backup &amp; Offline App
             </h3>
             <PWAInstallButton compact />
+          </div>
+
+          <div className="rpg-panel-inner p-3 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 flex items-center gap-3">
+              <BrandLogo size={28} />
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <p className="text-sm font-medium text-[var(--rpg-text)]">Update</p>
+                  <span className="font-mono-num text-[10px] text-[var(--rpg-muted)]">
+                    {APP_BUILD_ID}
+                  </span>
+                </div>
+                <p
+                  aria-live="polite"
+                  className={`text-[11px] leading-snug ${
+                    updateStatus === 'up-to-date' || updateStatus === 'installing'
+                      ? 'text-[var(--rpg-accent-hi)] font-medium'
+                      : updateStatus === 'offline'
+                      ? 'text-[var(--rpg-gold-hi)] font-medium'
+                      : updateStatus === 'error' || updateStatus === 'unavailable'
+                      ? 'text-[var(--rpg-danger)] font-medium'
+                      : 'text-[var(--rpg-muted)]'
+                  }`}
+                >
+                  {updateStatus === 'idle' && hasWaitingUpdate
+                    ? 'A new version is ready. Tap Update to install.'
+                    : updateMessage}
+                </p>
+                {isInstallingUpdate && (
+                  <p className="text-[10px] text-[var(--rpg-muted)]">
+                    Preparing the new version safely...
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={isUpdatingApp}
+              onClick={() => {
+                playSound('click', settings.soundEnabled, settings.soundVolume);
+                void checkForUpdate();
+              }}
+              aria-busy={isUpdatingApp}
+              className={`rpg-btn min-h-[40px] px-3 text-xs shrink-0 ${
+                hasWaitingUpdate && !isUpdatingApp ? 'rpg-btn-primary' : ''
+              } disabled:opacity-60 disabled:cursor-not-allowed`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isUpdatingApp ? 'animate-spin' : ''}`} />
+              <span>
+                {isCheckingUpdate
+                  ? 'Checking...'
+                  : isInstallingUpdate
+                  ? 'Installing...'
+                  : 'Update'}
+              </span>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

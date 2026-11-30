@@ -3,7 +3,8 @@ import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { ArchetypeId, Gender } from '../types/rpg';
 import { getCharacterById, getCounterpartForGender } from '../utils/characters';
 import { ATTRIBUTE_META } from '../utils/progression';
-import { PixelAvatar, PixelIcon } from '../components/PixelSprites';
+import { PixelAvatar } from '../components/PixelSprites';
+import { BrandLogo } from '../components/BrandLogo';
 import { HandUnderline, InkDivider } from '../components/ComicAccents';
 import { CharacterSelectorGrid } from '../components/CharacterSelectorGrid';
 
@@ -55,9 +56,7 @@ export const OnboardingView: React.FC<OnboardingViewProps> = ({ onComplete }) =>
         {/* Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <div className="rpg-panel-inner p-1.5">
-              <PixelIcon name="sword" size={20} />
-            </div>
+            <BrandLogo size={28} />
             <span className="font-display text-lg font-extrabold text-[var(--rpg-accent-hi)] tracking-tight">
               NXT LVL
             </span>

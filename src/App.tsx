@@ -83,7 +83,9 @@ import {
   resolveCreatureForEdit,
 } from './utils/bestiaryData';
 import { playSound } from './utils/sound';
-import { PixelIcon } from './components/PixelSprites';
+import { APP_BUILD_ID } from './utils/appVersion';
+import { consumeJustUpdatedFlag } from './utils/pwaUpdate';
+import { BrandLogo } from './components/BrandLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
 import { NotificationOverlay, ToastItem } from './components/NotificationOverlay';
@@ -328,6 +330,19 @@ export default function App() {
     const t = setTimeout(() => setCreatureDiscoveryBanner(null), 3800);
     return () => clearTimeout(t);
   }, [creatureDiscoveryBanner]);
+
+  const checkedJustUpdatedRef = useRef(false);
+  useEffect(() => {
+    if (loading || !profile.onboarded || checkedJustUpdatedRef.current) return;
+    checkedJustUpdatedRef.current = true;
+    if (consumeJustUpdatedFlag()) {
+      setXpToast({
+        id: `pwa_updated_${Date.now()}`,
+        type: 'success',
+        message: `Updated to latest version (${APP_BUILD_ID})`,
+      });
+    }
+  }, [loading, profile.onboarded]);
 
   const sound = useCallback(
     (fx: Parameters<typeof playSound>[0]) => {
@@ -1648,7 +1663,8 @@ export default function App() {
   if (loading) {
     return (
       <div className="min-h-dvh bg-[var(--rpg-bg)] flex items-center justify-center p-4">
-        <div className="rpg-panel px-6 py-5 text-center space-y-2">
+        <div className="rpg-panel px-6 py-5 text-center space-y-2.5">
+          <BrandLogo size={48} className="mx-auto" />
           <p className="font-pixel text-sm text-[var(--rpg-accent-hi)]">NXT LVL</p>
           <p className="text-xs text-[var(--rpg-muted)]">Loading save file...</p>
         </div>
@@ -1673,7 +1689,7 @@ export default function App() {
             }}
             className="font-display font-extrabold text-base sm:text-lg tracking-tight text-[var(--rpg-accent-hi)] whitespace-nowrap shrink-0 flex items-center gap-2 min-h-[44px]"
           >
-            <PixelIcon name="sword" size={18} />
+            <BrandLogo size={26} />
             <span>NXT LVL</span>
           </button>
 

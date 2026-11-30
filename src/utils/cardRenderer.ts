@@ -1,4 +1,5 @@
 import { AchievementDef, CharacterProfile } from '../types/rpg';
+import { BRAND_LOGO_SRC } from '../components/BrandLogo';
 import { getCharacterById } from './characters';
 import {
   ACHIEVEMENTS,
@@ -294,7 +295,10 @@ export async function renderCharacterCardCanvas(
   const character = getCharacterById(profile.archetype, profile.gender);
   const charAttr = ATTRIBUTE_META[character.attribute];
   const levelState = calculateLevelState(profile.totalXp);
-  const portraitImg = await loadImage(character.image);
+  const [portraitImg, brandLogoImg] = await Promise.all([
+    loadImage(character.image),
+    loadImage(BRAND_LOGO_SRC),
+  ]);
 
   const canvas = document.createElement('canvas');
   canvas.width = CARD_WIDTH;
@@ -360,23 +364,28 @@ export async function renderCharacterCardCanvas(
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
 
-  // Gold pixel diamond emblem
-  ctx.fillStyle = palette.goldHi;
-  ctx.save();
-  ctx.translate(contentX + 12, headerY + 18);
-  ctx.rotate(Math.PI / 4);
-  ctx.fillRect(-10, -10, 20, 20);
-  ctx.restore();
+  const titleOffsetX = brandLogoImg ? 64 : 38;
+  if (brandLogoImg) {
+    ctx.drawImage(brandLogoImg, contentX, headerY + 2, 50, 50);
+  } else {
+    // Fallback gold pixel diamond emblem
+    ctx.fillStyle = palette.goldHi;
+    ctx.save();
+    ctx.translate(contentX + 12, headerY + 18);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.restore();
+  }
 
   ctx.font = '700 32px "Silkscreen", monospace';
   ctx.fillStyle = palette.goldHi;
-  ctx.fillText('NXT LVL', contentX + 38, headerY + 14);
+  ctx.fillText('NXT LVL', contentX + titleOffsetX, headerY + 14);
 
   ctx.font = '600 14px "Plus Jakarta Sans", sans-serif';
   ctx.fillStyle = palette.muted;
   ctx.fillText(
     cardType === 'victory' ? 'WEEKLY ADVERSARY · VICTORY RECORD' : 'LIFE RPG · IDENTITY CARD',
-    contentX + 38,
+    contentX + titleOffsetX,
     headerY + 44
   );
 

@@ -134,6 +134,33 @@ function txDone(tx: IDBTransaction): Promise<void> {
   });
 }
 
+const pendingWritePromises = new Set<Promise<void>>();
+
+function trackWrite(promise: Promise<void>): Promise<void> {
+  const tracked = promise.catch(() => undefined).finally(() => {
+    pendingWritePromises.delete(tracked);
+  });
+  pendingWritePromises.add(tracked);
+  return promise;
+}
+
+function writeTxDone(tx: IDBTransaction): Promise<void> {
+  return trackWrite(txDone(tx));
+}
+
+export async function waitForPendingDbWrites(timeoutMs = 5000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (pendingWritePromises.size > 0) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await Promise.race([
+      Promise.allSettled(Array.from(pendingWritePromises)),
+      new Promise<void>((resolve) => setTimeout(resolve, remaining)),
+    ]);
+    await Promise.resolve();
+  }
+}
+
 export interface LoadedRpgState {
   profile: CharacterProfile;
   missions: Mission[];
@@ -251,7 +278,7 @@ export async function loadAllData(): Promise<LoadedRpgState> {
       for (const h of changedHabitsMap.values()) habStore.put(h);
       const golStore = writeTx.objectStore(STORES.GOALS);
       for (const g of changedGoalsMap.values()) golStore.put(g);
-      await txDone(writeTx);
+      await writeTxDone(writeTx);
     }
   }
 
@@ -269,14 +296,14 @@ export async function saveProfile(profile: CharacterProfile): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.PROFILE, 'readwrite');
   tx.objectStore(STORES.PROFILE).put(profile);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function upsertMission(mission: Mission): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.MISSIONS, 'readwrite');
   tx.objectStore(STORES.MISSIONS).put(mission);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function upsertMissionsBatch(missions: Mission[]): Promise<void> {
@@ -285,21 +312,21 @@ export async function upsertMissionsBatch(missions: Mission[]): Promise<void> {
   const tx = db.transaction(STORES.MISSIONS, 'readwrite');
   const store = tx.objectStore(STORES.MISSIONS);
   for (const m of missions) store.put(m);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function deleteMissionRecord(id: string): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.MISSIONS, 'readwrite');
   tx.objectStore(STORES.MISSIONS).delete(id);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function upsertHabit(habit: Habit): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.HABITS, 'readwrite');
   tx.objectStore(STORES.HABITS).put(habit);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function deleteHabitAndLogs(habitId: string): Promise<void> {
@@ -313,42 +340,42 @@ export async function deleteHabitAndLogs(habitId: string): Promise<void> {
       logsStore.delete(log.id);
     }
   }
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function putHabitLog(log: HabitLog): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.HABIT_LOGS, 'readwrite');
   tx.objectStore(STORES.HABIT_LOGS).put(log);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function deleteHabitLogRecord(logId: string): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.HABIT_LOGS, 'readwrite');
   tx.objectStore(STORES.HABIT_LOGS).delete(logId);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function upsertGoal(goal: Goal): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.GOALS, 'readwrite');
   tx.objectStore(STORES.GOALS).put(goal);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function deleteGoalRecord(goalId: string): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.GOALS, 'readwrite');
   tx.objectStore(STORES.GOALS).delete(goalId);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function upsertActivityLog(log: ActivityLog): Promise<void> {
   const db = await openDatabase();
   const tx = db.transaction(STORES.ACTIVITY_LOGS, 'readwrite');
   tx.objectStore(STORES.ACTIVITY_LOGS).put(log);
-  await txDone(tx);
+  await writeTxDone(tx);
 }
 
 export async function exportBackupPayload(): Promise<AppBackupPayload> {
@@ -402,7 +429,7 @@ export async function importBackupPayload(payload: AppBackupPayload): Promise<Lo
   for (const g of payload.goals || []) tx.objectStore(STORES.GOALS).put(g);
   for (const a of payload.activityLogs) tx.objectStore(STORES.ACTIVITY_LOGS).put(a);
 
-  await txDone(tx);
+  await writeTxDone(tx);
   return loadAllData();
 }
 
@@ -414,20 +441,20 @@ export async function resetSectionStore(
   if (section === 'missions') {
     const tx = db.transaction(STORES.MISSIONS, 'readwrite');
     tx.objectStore(STORES.MISSIONS).clear();
-    await txDone(tx);
+    await writeTxDone(tx);
   } else if (section === 'habits') {
     const tx = db.transaction([STORES.HABITS, STORES.HABIT_LOGS], 'readwrite');
     tx.objectStore(STORES.HABITS).clear();
     tx.objectStore(STORES.HABIT_LOGS).clear();
-    await txDone(tx);
+    await writeTxDone(tx);
   } else if (section === 'goals') {
     const tx = db.transaction(STORES.GOALS, 'readwrite');
     tx.objectStore(STORES.GOALS).clear();
-    await txDone(tx);
+    await writeTxDone(tx);
   } else if (section === 'stats') {
     const tx = db.transaction(STORES.ACTIVITY_LOGS, 'readwrite');
     tx.objectStore(STORES.ACTIVITY_LOGS).clear();
-    await txDone(tx);
+    await writeTxDone(tx);
   }
 
   return loadAllData();
@@ -457,6 +484,6 @@ export async function resetAllDatabaseData(): Promise<LoadedRpgState> {
   const freshProfile = createDefaultProfile();
   tx.objectStore(STORES.PROFILE).put(freshProfile);
 
-  await txDone(tx);
+  await writeTxDone(tx);
   return loadAllData();
 }
