@@ -30,6 +30,11 @@ import {
   calculateStreaks,
   DIFFICULTY_META,
 } from '../utils/progression';
+import {
+  getCreatureById,
+  pickDeterministicCreatureForXp,
+} from '../utils/bestiaryData';
+import { CreatureSprite } from '../components/CreatureSprite';
 import { PixelAvatar, PixelIcon } from '../components/PixelSprites';
 import { ComicArrow, ComicStar } from '../components/ComicAccents';
 import { WeeklyAdversaryWidget } from '../components/WeeklyAdversaryWidget';
@@ -41,6 +46,7 @@ interface HomeViewProps {
   habitLogs: HabitLog[];
   goals: Goal[];
   activityLogs: ActivityLog[];
+  recentlyDefeatedIds?: Record<string, boolean>;
   weeklyBoss: WeeklyBoss;
   weeklyBossState: WeeklyBossState;
   weeklyCompletionsCount: number;
@@ -61,6 +67,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   habitLogs,
   goals,
   activityLogs,
+  recentlyDefeatedIds,
   weeklyBoss,
   weeklyBossState,
   weeklyCompletionsCount,
@@ -399,20 +406,26 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <ul className="space-y-2">
               {priorityQuests.map((mission) => {
                 const diff = DIFFICULTY_META[mission.difficulty];
+                const creature =
+                  getCreatureById(mission.creatureId) ||
+                  pickDeterministicCreatureForXp(mission.xpReward, mission.id);
                 return (
                   <li key={mission.id}>
                     <button
                       type="button"
                       onClick={() => onToggleMission(mission.id)}
-                      className="rpg-interactive w-full min-h-[52px] px-3 py-2 flex items-center justify-between gap-3 text-left bg-[var(--rpg-panel-inner)] border-2 border-[var(--rpg-border-hi)] shadow-[2px_2px_0_var(--rpg-ink)] hover:border-[var(--rpg-gold)] cursor-pointer"
+                      className="rpg-interactive w-full min-h-[54px] px-3 py-2 flex items-center justify-between gap-2.5 text-left bg-[var(--rpg-panel-inner)] border-2 border-[var(--rpg-border-hi)] shadow-[2px_2px_0_var(--rpg-ink)] hover:border-[var(--rpg-gold)] cursor-pointer"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-2.5 min-w-0">
                         <span className="w-6 h-6 shrink-0 border-2 border-[var(--rpg-border-hi)] bg-[var(--rpg-bg)]" />
+                        <CreatureSprite creature={creature} size={36} />
                         <div className="min-w-0">
                           <p className="text-sm font-semibold text-[var(--rpg-text)] truncate">
                             {mission.title}
                           </p>
                           <p className="text-[11px] text-[var(--rpg-muted)] truncate">
+                            <span>{creature.name}</span>
+                            {' · '}
                             <span style={{ color: diff.color }}>{diff.label}</span>
                             {' · '}
                             <span>{ATTRIBUTE_META[mission.attribute].label}</span>
@@ -475,6 +488,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {/* Today's Daily Quests */}
             {unifiedTodayDailyQuests.map((mission) => {
               const done = mission.status === 'completed';
+              const creature =
+                getCreatureById(mission.creatureId) ||
+                pickDeterministicCreatureForXp(mission.xpReward, mission.id);
               return (
                 <li key={mission.id}>
                   <button
@@ -482,13 +498,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     onClick={() =>
                       done ? onUndoMission(mission.id) : onToggleMission(mission.id)
                     }
-                    className={`rpg-interactive w-full min-h-[52px] px-3 py-2 flex items-center justify-between gap-3 text-left border-2 shadow-[2px_2px_0_var(--rpg-ink)] cursor-pointer ${
+                    className={`rpg-interactive w-full min-h-[54px] px-3 py-2 flex items-center justify-between gap-2.5 text-left border-2 shadow-[2px_2px_0_var(--rpg-ink)] cursor-pointer ${
                       done
                         ? 'bg-[var(--rpg-surface)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
                         : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border-hi)] hover:border-[var(--rpg-accent)] text-[var(--rpg-text)]'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`w-6 h-6 shrink-0 border-2 flex items-center justify-center ${
                           done
@@ -498,12 +514,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       >
                         {done && <Check className="w-4 h-4 stroke-[3]" />}
                       </span>
+                      <CreatureSprite
+                        creature={creature}
+                        size={36}
+                        defeated={done}
+                        justDefeated={Boolean(recentlyDefeatedIds?.[mission.id])}
+                      />
                       <div className="min-w-0">
                         <p className={`text-sm font-semibold truncate ${done ? 'line-through' : ''}`}>
                           {mission.title}
                         </p>
                         <p className="text-[11px] text-[var(--rpg-muted)] truncate">
-                          Daily Quest · {ATTRIBUTE_META[mission.attribute].label}
+                          {creature.name} · {ATTRIBUTE_META[mission.attribute].label}
                         </p>
                       </div>
                     </div>
@@ -530,18 +552,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
             {/* Today's Scheduled Habits */}
             {todaysHabits.map((habit) => {
               const done = todayHabitLogSet.has(habit.id);
+              const creature =
+                getCreatureById(habit.creatureId) ||
+                pickDeterministicCreatureForXp(habit.xpReward, habit.id);
               return (
                 <li key={habit.id}>
                   <button
                     type="button"
                     onClick={() => onToggleHabitToday(habit.id)}
-                    className={`rpg-interactive w-full min-h-[52px] px-3 py-2 flex items-center justify-between gap-3 text-left border-2 shadow-[2px_2px_0_var(--rpg-ink)] cursor-pointer ${
+                    className={`rpg-interactive w-full min-h-[54px] px-3 py-2 flex items-center justify-between gap-2.5 text-left border-2 shadow-[2px_2px_0_var(--rpg-ink)] cursor-pointer ${
                       done
                         ? 'bg-[var(--rpg-surface)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
                         : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border-hi)] hover:border-[var(--rpg-accent)] text-[var(--rpg-text)]'
                     }`}
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <span
                         className={`w-6 h-6 shrink-0 border-2 flex items-center justify-center ${
                           done
@@ -551,12 +576,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
                       >
                         {done && <Check className="w-4 h-4 stroke-[3]" />}
                       </span>
+                      <CreatureSprite
+                        creature={creature}
+                        size={36}
+                        defeated={done}
+                        justDefeated={Boolean(recentlyDefeatedIds?.[habit.id])}
+                      />
                       <div className="min-w-0">
                         <p className={`text-sm font-semibold truncate ${done ? 'line-through' : ''}`}>
                           {habit.title}
                         </p>
                         <p className="text-[11px] text-[var(--rpg-muted)] truncate">
-                          Habit · {ATTRIBUTE_META[habit.attribute].label}
+                          {creature.name} · {ATTRIBUTE_META[habit.attribute].label}
                         </p>
                       </div>
                     </div>

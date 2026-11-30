@@ -19,12 +19,19 @@ import {
   DIFFICULTY_META,
   MAIN_QUEST_BONUS_XP,
 } from '../utils/progression';
+import {
+  BESTIARY_TIER_MAP,
+  getCreatureById,
+  pickDeterministicCreatureForXp,
+} from '../utils/bestiaryData';
+import { CreatureSprite } from '../components/CreatureSprite';
 import { PixelIcon } from '../components/PixelSprites';
 import { HandUnderline } from '../components/ComicAccents';
 
 interface MissionsViewProps {
   missions: Mission[];
   goals: Goal[];
+  recentlyDefeatedIds?: Record<string, boolean>;
   onNewMission: (defaultCategory?: MissionCategory) => void;
   onEditMission: (mission: Mission) => void;
   onDeleteMission: (missionId: string) => void;
@@ -39,6 +46,7 @@ interface MissionsViewProps {
 export const MissionsView: React.FC<MissionsViewProps> = ({
   missions,
   goals,
+  recentlyDefeatedIds,
   onNewMission,
   onEditMission,
   onDeleteMission,
@@ -198,6 +206,12 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
             const isActive = mission.status === 'active';
             const isMenuOpen = openMenuId === mission.id;
             const canUndoToday = mission.status === 'completed' && mission.closedDate === today;
+            const creature =
+              getCreatureById(mission.creatureId) ||
+              pickDeterministicCreatureForXp(mission.xpReward, mission.id);
+            const tierMeta = BESTIARY_TIER_MAP[creature.tier];
+            const isCompleted = mission.status === 'completed';
+            const justDefeated = Boolean(recentlyDefeatedIds?.[mission.id]);
 
             return (
               <li
@@ -319,6 +333,36 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
                           </span>
                         </>
                       )}
+                    </div>
+
+                    {/* Monster Encounter Block */}
+                    <div className="mt-2.5 rpg-panel-inner px-2.5 py-2 flex items-center gap-3">
+                      <CreatureSprite
+                        creature={creature}
+                        size={60}
+                        defeated={isCompleted}
+                        justDefeated={justDefeated}
+                        showTierGlow={isActive}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-pixel text-[9px] uppercase tracking-wider text-[var(--rpg-muted)]">
+                            {isCompleted ? 'Creature Slain' : 'Encounter'}
+                          </span>
+                          <span
+                            className="font-pixel text-[9px] font-bold"
+                            style={{ color: tierMeta.color }}
+                          >
+                            TIER {tierMeta.roman}
+                          </span>
+                        </div>
+                        <p className="font-display text-sm font-bold text-[var(--rpg-text)] truncate mt-0.5">
+                          {creature.name}
+                        </p>
+                        <p className="text-[11px] text-[var(--rpg-muted)] truncate">
+                          {creature.tierName} · +{mission.xpReward} XP
+                        </p>
+                      </div>
                     </div>
 
                     {/* Collapsible Sub-Quests */}

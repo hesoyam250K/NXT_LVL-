@@ -21,12 +21,19 @@ import {
   WEEKDAY_SINGLE,
 } from '../utils/date';
 import { ATTRIBUTE_META } from '../utils/progression';
+import {
+  BESTIARY_TIER_MAP,
+  getCreatureById,
+  pickDeterministicCreatureForXp,
+} from '../utils/bestiaryData';
+import { CreatureSprite } from '../components/CreatureSprite';
 import { PixelIcon } from '../components/PixelSprites';
 import { HandUnderline } from '../components/ComicAccents';
 
 interface HabitsViewProps {
   habits: Habit[];
   habitLogs: HabitLog[];
+  recentlyDefeatedIds?: Record<string, boolean>;
   onNewHabit: () => void;
   onEditHabit: (habit: Habit) => void;
   onDeleteHabit: (habitId: string) => void;
@@ -119,6 +126,7 @@ function getScheduleLabel(habit: Habit): string {
 export const HabitsView: React.FC<HabitsViewProps> = ({
   habits,
   habitLogs,
+  recentlyDefeatedIds,
   onNewHabit,
   onEditHabit,
   onDeleteHabit,
@@ -213,6 +221,11 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
               getHabitStats(habit, logSet, today);
             const attr = ATTRIBUTE_META[habit.attribute];
             const isMenuOpen = openMenuId === habit.id;
+            const creature =
+              getCreatureById(habit.creatureId) ||
+              pickDeterministicCreatureForXp(habit.xpReward, habit.id);
+            const tierMeta = BESTIARY_TIER_MAP[creature.tier];
+            const justDefeated = Boolean(recentlyDefeatedIds?.[habit.id]);
 
             return (
               <li key={habit.id} className="notebook-entry p-4 space-y-3">
@@ -288,6 +301,38 @@ export const HabitsView: React.FC<HabitsViewProps> = ({
                           : `${weeklyRate}% wk`}
                       </span>
                     </div>
+                  </div>
+                </div>
+
+                {/* Monster Encounter Block */}
+                <div className="rpg-panel-inner px-2.5 py-2 flex items-center gap-3">
+                  <CreatureSprite
+                    creature={creature}
+                    size={56}
+                    defeated={completedToday}
+                    justDefeated={justDefeated}
+                    showTierGlow={!completedToday}
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-pixel text-[9px] uppercase tracking-wider text-[var(--rpg-muted)]">
+                        {completedToday ? 'Defeated Today' : 'Daily Foe'}
+                      </span>
+                      <span
+                        className="font-pixel text-[9px] font-bold"
+                        style={{ color: tierMeta.color }}
+                      >
+                        TIER {tierMeta.roman}
+                      </span>
+                    </div>
+                    <p className="font-display text-sm font-bold text-[var(--rpg-text)] truncate mt-0.5">
+                      {creature.name}
+                    </p>
+                    <p className="text-[11px] text-[var(--rpg-muted)] truncate">
+                      {completedToday
+                        ? 'Cleared for today · Returns next scheduled day'
+                        : `${creature.tierName} · +${habit.xpReward} XP`}
+                    </p>
                   </div>
                 </div>
 

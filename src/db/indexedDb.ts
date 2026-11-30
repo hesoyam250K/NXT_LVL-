@@ -13,6 +13,10 @@ import {
   CURRENT_XP_MIGRATION_VERSION,
   migrateCustomXpRecords,
 } from '../utils/progression';
+import {
+  CURRENT_BESTIARY_MIGRATION_VERSION,
+  migrateBestiaryRecords,
+} from '../utils/bestiaryData';
 
 const DB_NAME = 'nxtlvl_rpg_db';
 const DB_VERSION = 1;
@@ -52,6 +56,8 @@ export function createDefaultProfile(): CharacterProfile {
     mainQuestsWithSubsCompleted: 0,
     lastProcessedDate: getTodayKey(),
     xpMigrationVersion: CURRENT_XP_MIGRATION_VERSION,
+    bestiaryDiscovered: {},
+    bestiaryMigrationVersion: CURRENT_BESTIARY_MIGRATION_VERSION,
     settings: {
       theme: 'charcoal-emerald',
       soundEnabled: true,
@@ -143,6 +149,8 @@ function normalizeProfile(raw: CharacterProfile): CharacterProfile {
     ...def,
     ...raw,
     xpMigrationVersion: raw.xpMigrationVersion,
+    bestiaryDiscovered: { ...(raw.bestiaryDiscovered || {}) },
+    bestiaryMigrationVersion: raw.bestiaryMigrationVersion,
     gender: migrated.gender,
     archetype: migrated.archetype,
     needsCharacterSelection: migrated.needsCharacterSelection,
@@ -201,6 +209,34 @@ export async function loadAllData(): Promise<LoadedRpgState> {
       finalMissions = xpMigration.missions;
       finalHabits = xpMigration.habits;
       finalGoals = xpMigration.goals;
+    }
+
+    const bestiaryMigration = migrateBestiaryRecords({
+      profile,
+      missions: finalMissions,
+      habits: finalHabits,
+      habitLogs,
+      goals: finalGoals,
+    });
+    if (bestiaryMigration.migrated) {
+      profile = bestiaryMigration.profile;
+      finalMissions = bestiaryMigration.missions;
+      finalHabits = bestiaryMigration.habits;
+      finalGoals = bestiaryMigration.goals;
+    }
+
+    if (xpMigration.migrated || bestiaryMigration.migrated) {
+      const changedMissionsMap = new Map<string, Mission>();
+      for (const m of xpMigration.changedMissions) changedMissionsMap.set(m.id, m);
+      for (const m of bestiaryMigration.changedMissions) changedMissionsMap.set(m.id, m);
+
+      const changedHabitsMap = new Map<string, Habit>();
+      for (const h of xpMigration.changedHabits) changedHabitsMap.set(h.id, h);
+      for (const h of bestiaryMigration.changedHabits) changedHabitsMap.set(h.id, h);
+
+      const changedGoalsMap = new Map<string, Goal>();
+      for (const g of xpMigration.changedGoals) changedGoalsMap.set(g.id, g);
+      for (const g of bestiaryMigration.changedGoals) changedGoalsMap.set(g.id, g);
 
       const writeTx = db.transaction(
         [STORES.PROFILE, STORES.MISSIONS, STORES.HABITS, STORES.GOALS],
@@ -208,11 +244,11 @@ export async function loadAllData(): Promise<LoadedRpgState> {
       );
       writeTx.objectStore(STORES.PROFILE).put(profile);
       const misStore = writeTx.objectStore(STORES.MISSIONS);
-      for (const m of xpMigration.changedMissions) misStore.put(m);
+      for (const m of changedMissionsMap.values()) misStore.put(m);
       const habStore = writeTx.objectStore(STORES.HABITS);
-      for (const h of xpMigration.changedHabits) habStore.put(h);
+      for (const h of changedHabitsMap.values()) habStore.put(h);
       const golStore = writeTx.objectStore(STORES.GOALS);
-      for (const g of xpMigration.changedGoals) golStore.put(g);
+      for (const g of changedGoalsMap.values()) golStore.put(g);
       await txDone(writeTx);
     }
   }

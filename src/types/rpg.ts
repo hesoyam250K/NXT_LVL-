@@ -1,5 +1,5 @@
 export type NavTab = 'home' | 'quests' | 'habits' | 'goals' | 'character';
-export type AppSection = NavTab | 'stats' | 'calendar';
+export type AppSection = NavTab | 'stats' | 'calendar' | 'bestiary';
 
 export type Gender = 'male' | 'female';
 export type FemaleArchetypeId =
@@ -76,6 +76,7 @@ export interface Mission {
   xpAwarded: boolean;
   subMissions: SubMission[];
   bonusAwarded?: boolean;
+  creatureId?: string;
   createdDate: string; // YYYY-MM-DD local date
   createdAt: string;
 }
@@ -93,6 +94,7 @@ export interface Habit {
   weekdays: number[]; // 0=Sun..6=Sat (for weekdays)
   weeklyTarget: number; // e.g. 3 times per week (for weekly_target)
   intervalDays: number; // e.g. every 2 days (for interval)
+  creatureId?: string;
   createdDate: string; // YYYY-MM-DD
   createdAt: string;
 }
@@ -121,6 +123,7 @@ export interface Goal {
   status: GoalStatus;
   xpReward: number;
   xpAwarded: boolean;
+  creatureId?: string;
   completedAt?: string;
   createdAt: string;
 }
@@ -170,6 +173,8 @@ export interface CharacterProfile {
   mainQuestsWithSubsCompleted: number;
   lastProcessedDate: string; // YYYY-MM-DD for local midnight checks
   xpMigrationVersion?: number;
+  bestiaryDiscovered?: Record<string, string>; // creatureId -> ISO timestamp
+  bestiaryMigrationVersion?: number;
   settings: AppSettings;
   createdAt: string;
 }

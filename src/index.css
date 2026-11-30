@@ -398,12 +398,24 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   animation: slide-in-left 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes creature-defeat {
+  0% { transform: scale(1); filter: brightness(1); opacity: 1; }
+  25% { transform: translateX(-4px) scale(1.06); filter: brightness(1.9) contrast(1.2); opacity: 1; }
+  55% { transform: translateX(4px) scale(0.92); filter: brightness(0.85); opacity: 0.9; }
+  100% { transform: scale(1); filter: none; opacity: 1; }
+}
+
+.animate-creature-defeat {
+  animation: creature-defeat 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-pixel-float,
   .animate-level-pop,
   .animate-comic-burst,
   .animate-slide-right,
-  .animate-slide-left {
+  .animate-slide-left,
+  .animate-creature-defeat {
     animation: none;
   }
 }
@@ -412,4 +424,5 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
+
 

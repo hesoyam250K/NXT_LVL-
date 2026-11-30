@@ -16,11 +16,18 @@ import {
   GOAL_DIFFICULTY_XP,
   resolveNearestFixedReward,
 } from '../utils/progression';
+import {
+  BESTIARY_TIER_MAP,
+  getCreatureById,
+  pickDeterministicCreatureForXp,
+} from '../utils/bestiaryData';
+import { CreatureSprite } from '../components/CreatureSprite';
 import { ComicStar, HandUnderline } from '../components/ComicAccents';
 
 interface GoalsViewProps {
   goals: Goal[];
   missions: Mission[];
+  recentlyDefeatedIds?: Record<string, boolean>;
   onNewGoal: () => void;
   onEditGoal: (goal: Goal) => void;
   onDeleteGoal: (goalId: string) => void;
@@ -37,6 +44,7 @@ const TERM_SECTIONS: { id: GoalTerm; title: string; horizon: string }[] = [
 export const GoalsView: React.FC<GoalsViewProps> = ({
   goals,
   missions,
+  recentlyDefeatedIds,
   onNewGoal,
   onEditGoal,
   onDeleteGoal,
@@ -99,6 +107,12 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
       goal.difficulty
     );
     const diffMeta = GOAL_DIFFICULTY_META[resolvedReward.difficulty];
+    const creature =
+      getCreatureById(goal.creatureId) ||
+      pickDeterministicCreatureForXp(resolvedReward.xpReward, goal.id);
+    const tierMeta = BESTIARY_TIER_MAP[creature.tier];
+    const bossHpRemaining = Math.max(0, 100 - pct);
+    const justDefeated = Boolean(recentlyDefeatedIds?.[goal.id]);
 
     return (
       <li key={goal.id} className="notebook-entry p-4 space-y-3">
@@ -164,19 +178,64 @@ export const GoalsView: React.FC<GoalsViewProps> = ({
           </button>
         </div>
 
-        {/* Progress Bar */}
-        <div>
-          <div className="flex items-center justify-between text-xs font-mono-num mb-1">
-            <span className="text-[var(--rpg-muted)]">
-              {goal.useAutoProgress && linkedCount > 0 ? 'Linked Quests Auto-Progress' : 'Progress'}
-            </span>
-            <span className="text-[var(--rpg-accent-hi)] font-bold">{pct}%</span>
-          </div>
-          <div className="rpg-bar-track h-3.5 w-full">
-            <div
-              className="h-full bg-[var(--rpg-accent)] rpg-bar-segments transition-[width] duration-300"
-              style={{ width: `${pct}%` }}
+        {/* Boss Encounter Spotlight + Boss HP / Goal Progress Bar */}
+        <div className="rpg-panel-inner p-3 space-y-2.5 border-2 border-[var(--rpg-border-hi)]">
+          <div className="flex items-center gap-3">
+            <CreatureSprite
+              creature={creature}
+              size={84}
+              defeated={isCompleted}
+              justDefeated={justDefeated}
+              showTierGlow={!isCompleted}
             />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className="font-pixel text-[9px] uppercase tracking-wider px-1.5 py-0.5 border border-[var(--rpg-ink)]"
+                  style={{
+                    backgroundColor: isCompleted ? 'var(--rpg-accent)' : 'var(--rpg-surface)',
+                    color: isCompleted ? '#08120e' : tierMeta.color,
+                  }}
+                >
+                  {isCompleted ? 'Boss Defeated' : 'Boss Encounter'}
+                </span>
+                <span
+                  className="font-pixel text-[10px] font-bold"
+                  style={{ color: tierMeta.color }}
+                >
+                  TIER {tierMeta.roman}
+                </span>
+              </div>
+              <p className="font-display text-base font-extrabold text-[var(--rpg-text)] truncate">
+                {creature.name}
+              </p>
+              <p className="text-[11px] text-[var(--rpg-muted)] truncate">
+                {creature.tierName} · Reward: +{resolvedReward.xpReward} XP
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between text-xs font-mono-num mb-1">
+              <span className="text-[var(--rpg-muted)]">
+                {goal.useAutoProgress && linkedCount > 0
+                  ? 'Boss HP (Linked Quests)'
+                  : 'Boss HP Remaining'}
+              </span>
+              <span className="font-bold">
+                <span className="text-[var(--rpg-danger)]">{bossHpRemaining}% HP</span>
+                <span className="text-[var(--rpg-muted)]"> · </span>
+                <span className="text-[var(--rpg-accent-hi)]">{pct}%</span>
+              </span>
+            </div>
+            <div className="rpg-bar-track h-3.5 w-full">
+              <div
+                className={`h-full rpg-bar-segments transition-[width] duration-300 ${
+                  isCompleted ? 'bg-[var(--rpg-accent)]' : 'bg-[var(--rpg-danger)]'
+                }`}
+                style={{ width: `${isCompleted ? 100 : bossHpRemaining}%` }}
+              />
+            </div>
           </div>
         </div>
 

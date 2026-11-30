@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BarChart3, Check, ChevronDown, ChevronUp, Download, Edit2 } from 'lucide-react';
+import { BarChart3, BookOpen, Check, ChevronDown, ChevronUp, Download, Edit2 } from 'lucide-react';
 import {
   ActivityLog,
   ArchetypeId,
@@ -20,27 +20,33 @@ import {
   RANK_TIERS,
 } from '../utils/progression';
 import { PixelAvatar, PixelIcon } from '../components/PixelSprites';
-import { ComicStar, HandUnderline } from '../components/ComicAccents';
+import { ComicArrow, ComicStar, HandUnderline } from '../components/ComicAccents';
 import { CustomSelect } from '../components/CustomSelect';
 import { CharacterSelectorGrid } from '../components/CharacterSelectorGrid';
 
 interface CharacterViewProps {
   profile: CharacterProfile;
   activityLogs: ActivityLog[];
+  bestiaryDiscoveredCount: number;
+  bestiaryTotalDefeats: number;
   onUpdateName: (name: string) => void;
   onUpdateCharacter: (gender: Gender, archetype: ArchetypeId) => void;
   onSelectTitle: (title: string) => void;
   onOpenStats: () => void;
+  onOpenBestiary: () => void;
   onOpenCard: () => void;
 }
 
 export const CharacterView: React.FC<CharacterViewProps> = ({
   profile,
   activityLogs,
+  bestiaryDiscoveredCount,
+  bestiaryTotalDefeats,
   onUpdateName,
   onUpdateCharacter,
   onSelectTitle,
   onOpenStats,
+  onOpenBestiary,
   onOpenCard,
 }) => {
   const [editingName, setEditingName] = useState(false);
@@ -106,6 +112,33 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
           <span>Export Card</span>
         </button>
       </div>
+
+      {/* The Bestiary Entry Card */}
+      <button
+        type="button"
+        onClick={onOpenBestiary}
+        className="w-full rpg-panel-gold rpg-interactive px-4 py-3 flex items-center justify-between gap-3 text-left cursor-pointer"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 shrink-0 rpg-panel-inner border-2 border-[var(--rpg-gold)] flex items-center justify-center">
+            <BookOpen className="w-5 h-5 text-[var(--rpg-gold-hi)]" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h2 className="font-display text-base font-extrabold text-[var(--rpg-text)] truncate">
+                The Bestiary
+              </h2>
+              <span className="font-pixel text-[10px] px-1.5 py-0.5 bg-[var(--rpg-panel-inner)] border border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)] font-mono-num">
+                {bestiaryDiscoveredCount}/30
+              </span>
+            </div>
+            <p className="text-xs text-[var(--rpg-muted)] truncate font-mono-num">
+              {bestiaryDiscoveredCount} creatures discovered · {bestiaryTotalDefeats} total defeats
+            </p>
+          </div>
+        </div>
+        <ComicArrow size={15} color="var(--rpg-gold)" className="shrink-0" />
+      </button>
 
       {/* Character Identity Plate */}
       <section className="notebook-entry p-4 sm:p-5 space-y-4">

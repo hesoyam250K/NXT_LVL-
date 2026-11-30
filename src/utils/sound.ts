@@ -1,4 +1,12 @@
-export type SoundEffect = 'click' | 'complete' | 'habit' | 'levelUp' | 'achievement' | 'delete';
+export type SoundEffect =
+  | 'click'
+  | 'complete'
+  | 'habit'
+  | 'levelUp'
+  | 'achievement'
+  | 'delete'
+  | 'defeat'
+  | 'discovery';
 
 let audioCtx: AudioContext | null = null;
 
@@ -75,6 +83,17 @@ export function playSound(effect: SoundEffect, enabled: boolean, volumePercent =
       case 'delete':
         playTone(ctx, 240, 0, 0.08, 'sawtooth', 0.04 * scale);
         playTone(ctx, 160, 0.07, 0.1, 'sawtooth', 0.04 * scale);
+        break;
+      case 'defeat':
+        playTone(ctx, 330, 0, 0.05, 'sawtooth', 0.045 * scale);
+        playTone(ctx, 494, 0.045, 0.07, 'square', 0.05 * scale);
+        playTone(ctx, 740, 0.105, 0.14, 'square', 0.055 * scale);
+        break;
+      case 'discovery':
+        playTone(ctx, 523.25, 0, 0.07, 'triangle', 0.065 * scale);
+        playTone(ctx, 659.25, 0.07, 0.07, 'triangle', 0.065 * scale);
+        playTone(ctx, 783.99, 0.14, 0.08, 'triangle', 0.07 * scale);
+        playTone(ctx, 1046.5, 0.22, 0.22, 'square', 0.06 * scale);
         break;
     }
   } catch {

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CheckSquare,
@@ -73,6 +73,15 @@ import {
   MAIN_QUEST_BONUS_XP,
   processMidnightTransitions,
 } from './utils/progression';
+import {
+  BestiaryCreature,
+  computeBestiaryStats,
+  getCreatureById,
+  hasAnyLiveDefeat,
+  pickDeterministicCreatureForXp,
+  pickRandomCreatureForXp,
+  resolveCreatureForEdit,
+} from './utils/bestiaryData';
 import { playSound } from './utils/sound';
 import { PixelIcon } from './components/PixelSprites';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -90,6 +99,7 @@ import { HabitsView } from './views/HabitsView';
 import { GoalsView } from './views/GoalsView';
 import { CalendarView } from './views/CalendarView';
 import { CharacterView } from './views/CharacterView';
+import { BestiaryView } from './views/BestiaryView';
 import { StatsView } from './views/StatsView';
 import { SettingsView } from './views/SettingsView';
 
@@ -149,6 +159,10 @@ export default function App() {
     title: string;
     description: string;
   } | null>(null);
+  const [creatureDiscoveryBanner, setCreatureDiscoveryBanner] = useState<{
+    creature: BestiaryCreature;
+  } | null>(null);
+  const [recentlyDefeatedIds, setRecentlyDefeatedIds] = useState<Record<string, boolean>>({});
 
   const inFlightIdsRef = useRef<Set<string>>(new Set());
   const undoMissionRef = useRef<(missionId: string) => Promise<void>>(async () => {});
@@ -309,11 +323,42 @@ export default function App() {
     return () => clearTimeout(t);
   }, [achievementBanner]);
 
+  useEffect(() => {
+    if (!creatureDiscoveryBanner) return;
+    const t = setTimeout(() => setCreatureDiscoveryBanner(null), 3800);
+    return () => clearTimeout(t);
+  }, [creatureDiscoveryBanner]);
+
   const sound = useCallback(
     (fx: Parameters<typeof playSound>[0]) => {
       playSound(fx, profile.settings.soundEnabled, profile.settings.soundVolume);
     },
     [profile.settings.soundEnabled, profile.settings.soundVolume]
+  );
+
+  const triggerDefeatAnim = useCallback((entityId: string) => {
+    setRecentlyDefeatedIds((prev) => ({ ...prev, [entityId]: true }));
+    window.setTimeout(() => {
+      setRecentlyDefeatedIds((prev) => {
+        if (!prev[entityId]) return prev;
+        const next = { ...prev };
+        delete next[entityId];
+        return next;
+      });
+    }, 650);
+  }, []);
+
+  const bestiaryStats = useMemo(
+    () =>
+      computeBestiaryStats({
+        profile,
+        missions,
+        habits,
+        habitLogs,
+        goals,
+        activityLogs,
+      }),
+    [profile, missions, habits, habitLogs, goals, activityLogs]
   );
 
   const navigateToSection = useCallback(
@@ -559,9 +604,14 @@ export default function App() {
       const done = linked.filter((m) => m.status === 'completed').length;
       const pct = Math.round((done / linked.length) * 100);
       const reached100 = pct >= 100;
+      const newlyCompletedGoal = reached100 && targetGoal.status !== 'completed';
+      const goalCreature =
+        getCreatureById(targetGoal.creatureId) ||
+        pickDeterministicCreatureForXp(targetGoal.xpReward, targetGoal.id);
 
       const updatedGoal: Goal = {
         ...targetGoal,
+        creatureId: targetGoal.creatureId || goalCreature.id,
         progress: pct,
         status: reached100 ? 'completed' : 'active',
         completedAt: reached100 ? targetGoal.completedAt || new Date().toISOString() : undefined,
@@ -570,6 +620,13 @@ export default function App() {
 
       setGoals((prev) => prev.map((g) => (g.id === goalId ? updatedGoal : g)));
       await upsertGoal(updatedGoal);
+
+      if (newlyCompletedGoal) {
+        triggerDefeatAnim(goalId);
+      }
+
+      const isNewGoalCreature =
+        newlyCompletedGoal && !currentProfile.bestiaryDiscovered?.[goalCreature.id];
 
       if (reached100 && !targetGoal.xpAwarded && targetGoal.xpReward > 0) {
         const today = getTodayKey();
@@ -591,16 +648,42 @@ export default function App() {
         setActivityLogs(nextLogs);
         await upsertActivityLog(nextDay);
 
+        const nextDiscovered = isNewGoalCreature
+          ? {
+              ...(currentProfile.bestiaryDiscovered || {}),
+              [goalCreature.id]: new Date().toISOString(),
+            }
+          : currentProfile.bestiaryDiscovered;
+
         const nextProf: CharacterProfile = {
           ...currentProfile,
           totalXp: currentProfile.totalXp + targetGoal.xpReward,
           totalGoalsCompleted: currentProfile.totalGoalsCompleted + 1,
+          bestiaryDiscovered: nextDiscovered,
         };
         await applyProgressionUpdates(currentProfile, nextProf, nextLogs);
+        if (isNewGoalCreature) {
+          setCreatureDiscoveryBanner({ creature: goalCreature });
+          sound('discovery');
+        } else if (newlyCompletedGoal) {
+          sound('defeat');
+        }
         setXpToast({ id: `goal_${goalId}_${Date.now()}`, message: `Goal Completed! +${targetGoal.xpReward} XP` });
+      } else if (isNewGoalCreature) {
+        const nextProf: CharacterProfile = {
+          ...currentProfile,
+          bestiaryDiscovered: {
+            ...(currentProfile.bestiaryDiscovered || {}),
+            [goalCreature.id]: new Date().toISOString(),
+          },
+        };
+        setProfile(nextProf);
+        await saveProfile(nextProf);
+        setCreatureDiscoveryBanner({ creature: goalCreature });
+        sound('discovery');
       }
     },
-    [goals, applyProgressionUpdates]
+    [goals, applyProgressionUpdates, triggerDefeatAnim, sound]
   );
 
   const handleClaimWeeklyBossReward = async () => {
@@ -673,18 +756,20 @@ export default function App() {
     if (data.id) {
       const existing = missions.find((m) => m.id === data.id);
       if (!existing) return;
+      const targetXp = existing.xpAwarded ? existing.xpReward : fixedXp;
       const updated: Mission = {
         ...existing,
         title: data.title,
         description: data.description,
         category: data.category,
         difficulty: data.difficulty,
-        xpReward: existing.xpAwarded ? existing.xpReward : fixedXp,
+        xpReward: targetXp,
         attribute: data.attribute,
         deadline: data.deadline,
         goalId: data.goalId,
         isPriority: Boolean(data.isPriority),
         subMissions: data.subMissions,
+        creatureId: resolveCreatureForEdit(existing.creatureId, targetXp, existing.xpAwarded),
       };
       const nextList = missions.map((m) => (m.id === updated.id ? updated : m));
       setMissions(nextList);
@@ -707,6 +792,7 @@ export default function App() {
         status: 'active',
         xpAwarded: false,
         subMissions: data.subMissions,
+        creatureId: pickRandomCreatureForXp(fixedXp).id,
         createdDate: today,
         createdAt: new Date().toISOString(),
       };
@@ -763,6 +849,7 @@ export default function App() {
       closedDate: undefined,
       xpAwarded: false,
       bonusAwarded: false,
+      creatureId: pickRandomCreatureForXp(mission.xpReward).id,
       subMissions: mission.subMissions.map((s) => ({ ...s, completed: false })),
       createdDate: today,
       createdAt: new Date().toISOString(),
@@ -814,6 +901,22 @@ export default function App() {
       let activeProf = profile;
       let activeLogs = activityLogs;
 
+      const updatedDiscovered = { ...(profile.bestiaryDiscovered || {}) };
+      let discoveryCleaned = false;
+      if (revertedMission.creatureId && updatedDiscovered[revertedMission.creatureId]) {
+        const stillDefeated = hasAnyLiveDefeat({
+          creatureId: revertedMission.creatureId,
+          missions: nextMissions,
+          habits,
+          habitLogs,
+          goals,
+        });
+        if (!stillDefeated) {
+          delete updatedDiscovered[revertedMission.creatureId];
+          discoveryCleaned = true;
+        }
+      }
+
       if (wasXpAwarded) {
         const lostXp = mission.xpReward + (wasBonusAwarded ? MAIN_QUEST_BONUS_XP : 0);
         const lostAttr =
@@ -840,6 +943,7 @@ export default function App() {
             0,
             profile.mainQuestsWithSubsCompleted - (wasBonusAwarded ? 1 : 0)
           ),
+          bestiaryDiscovered: discoveryCleaned ? updatedDiscovered : profile.bestiaryDiscovered,
           attributes: {
             ...profile.attributes,
             [mission.attribute]: Math.max(
@@ -849,6 +953,14 @@ export default function App() {
           },
         };
 
+        activeProf = revertedProfile;
+        setProfile(revertedProfile);
+        await saveProfile(revertedProfile);
+      } else if (discoveryCleaned) {
+        const revertedProfile: CharacterProfile = {
+          ...profile,
+          bestiaryDiscovered: updatedDiscovered,
+        };
         activeProf = revertedProfile;
         setProfile(revertedProfile);
         await saveProfile(revertedProfile);
@@ -880,8 +992,13 @@ export default function App() {
       const shouldAwardXp = !mission.xpAwarded;
       const shouldAwardMainBonus = hasSubQuests && !mission.bonusAwarded;
 
+      const missionCreature =
+        getCreatureById(mission.creatureId) ||
+        pickDeterministicCreatureForXp(mission.xpReward, mission.id);
+
       const updatedMission: Mission = {
         ...mission,
+        creatureId: mission.creatureId || missionCreature.id,
         status: 'completed',
         completedAt: nowIso,
         closedDate: today,
@@ -895,12 +1012,18 @@ export default function App() {
       const nextMissions = missions.map((m) => (m.id === missionId ? updatedMission : m));
       setMissions(nextMissions);
       await upsertMission(updatedMission);
+      triggerDefeatAnim(missionId);
+
+      const isNewDiscovery = !profile.bestiaryDiscovered?.[missionCreature.id];
+      const nextDiscovered = isNewDiscovery
+        ? { ...(profile.bestiaryDiscovered || {}), [missionCreature.id]: nowIso }
+        : profile.bestiaryDiscovered;
 
       let activeProf = profile;
       let activeLogs = activityLogs;
 
       if (shouldAwardXp) {
-        sound('complete');
+        sound(isNewDiscovery ? 'discovery' : 'complete');
         const gainedXp = mission.xpReward + (shouldAwardMainBonus ? MAIN_QUEST_BONUS_XP : 0);
         const gainedAttr =
           DIFFICULTY_ATTR_POINTS[mission.difficulty] +
@@ -930,6 +1053,7 @@ export default function App() {
           totalMissionsCompleted: profile.totalMissionsCompleted + 1,
           mainQuestsWithSubsCompleted:
             profile.mainQuestsWithSubsCompleted + (shouldAwardMainBonus ? 1 : 0),
+          bestiaryDiscovered: nextDiscovered,
           attributes: {
             ...profile.attributes,
             [mission.attribute]: (profile.attributes[mission.attribute] || 0) + gainedAttr,
@@ -937,6 +1061,9 @@ export default function App() {
         };
 
         activeProf = await applyProgressionUpdates(profile, nextProfile, activeLogs);
+        if (isNewDiscovery) {
+          setCreatureDiscoveryBanner({ creature: missionCreature });
+        }
         setXpToast({
           id: `mis_${missionId}_${Date.now()}`,
           message: `+${gainedXp} XP · +${gainedAttr} ${ATTRIBUTE_META[mission.attribute].label}`,
@@ -945,6 +1072,16 @@ export default function App() {
             void undoMissionRef.current(missionId);
           },
         });
+      } else if (isNewDiscovery) {
+        sound('discovery');
+        const nextProfile: CharacterProfile = {
+          ...profile,
+          bestiaryDiscovered: nextDiscovered,
+        };
+        activeProf = nextProfile;
+        setProfile(nextProfile);
+        await saveProfile(nextProfile);
+        setCreatureDiscoveryBanner({ creature: missionCreature });
       }
 
       if (updatedMission.goalId) {
@@ -985,6 +1122,7 @@ export default function App() {
         weekdays: data.weekdays,
         weeklyTarget: data.weeklyTarget,
         intervalDays: data.intervalDays,
+        creatureId: resolveCreatureForEdit(existing.creatureId, fixedXp, false),
       };
       setHabits((prev) => prev.map((h) => (h.id === updated.id ? updated : h)));
       await upsertHabit(updated);
@@ -1000,6 +1138,7 @@ export default function App() {
         weekdays: data.weekdays,
         weeklyTarget: data.weeklyTarget,
         intervalDays: data.intervalDays,
+        creatureId: pickRandomCreatureForXp(fixedXp).id,
         createdDate: today,
         createdAt: new Date().toISOString(),
       };
@@ -1029,10 +1168,16 @@ export default function App() {
       const logId = `${habitId}_${today}`;
       const existingLog = habitLogs.find((l) => l.id === logId);
 
+      const habitCreature =
+        getCreatureById(habit.creatureId) ||
+        pickDeterministicCreatureForXp(habit.xpReward, habit.id);
+      const ensuredHabitCreatureId = habit.creatureId || habitCreature.id;
+
       if (existingLog) {
         // Exact symmetric undo for same-day accidental tap
         sound('click');
-        setHabitLogs((prev) => prev.filter((l) => l.id !== logId));
+        const nextHabitLogs = habitLogs.filter((l) => l.id !== logId);
+        setHabitLogs(nextHabitLogs);
         await deleteHabitLogRecord(logId);
 
         const existingDay = activityLogs.find((a) => a.date === today);
@@ -1052,10 +1197,27 @@ export default function App() {
           nextAttrs.character = Math.max(0, (nextAttrs.character || 0) - 1);
         }
 
+        const updatedDiscovered = { ...(profile.bestiaryDiscovered || {}) };
+        let discoveryCleaned = false;
+        if (updatedDiscovered[ensuredHabitCreatureId]) {
+          const stillDefeated = hasAnyLiveDefeat({
+            creatureId: ensuredHabitCreatureId,
+            missions,
+            habits,
+            habitLogs: nextHabitLogs,
+            goals,
+          });
+          if (!stillDefeated) {
+            delete updatedDiscovered[ensuredHabitCreatureId];
+            discoveryCleaned = true;
+          }
+        }
+
         const revertedProfile: CharacterProfile = {
           ...profile,
           totalXp: Math.max(0, profile.totalXp - existingLog.xpAwarded),
           totalHabitsCompleted: Math.max(0, profile.totalHabitsCompleted - 1),
+          bestiaryDiscovered: discoveryCleaned ? updatedDiscovered : profile.bestiaryDiscovered,
           attributes: nextAttrs,
         };
         setProfile(revertedProfile);
@@ -1064,16 +1226,26 @@ export default function App() {
         return;
       }
 
-      sound('habit');
+      if (!habit.creatureId) {
+        const updatedHabit: Habit = { ...habit, creatureId: ensuredHabitCreatureId };
+        setHabits((prev) => prev.map((h) => (h.id === habitId ? updatedHabit : h)));
+        await upsertHabit(updatedHabit);
+      }
+
+      const nowIso = new Date().toISOString();
+      const isNewDiscovery = !profile.bestiaryDiscovered?.[habitCreature.id];
+      sound(isNewDiscovery ? 'discovery' : 'habit');
+
       const newLog: HabitLog = {
         id: logId,
         habitId,
         date: today,
-        completedAt: new Date().toISOString(),
+        completedAt: nowIso,
         xpAwarded: habit.xpReward,
       };
       setHabitLogs((prev) => [...prev, newLog]);
       await putHabitLog(newLog);
+      triggerDefeatAnim(habitId);
 
       const existingDay = activityLogs.find((a) => a.date === today) || {
         date: today,
@@ -1103,10 +1275,16 @@ export default function App() {
         ...profile,
         totalXp: profile.totalXp + habit.xpReward,
         totalHabitsCompleted: profile.totalHabitsCompleted + 1,
+        bestiaryDiscovered: isNewDiscovery
+          ? { ...(profile.bestiaryDiscovered || {}), [habitCreature.id]: nowIso }
+          : profile.bestiaryDiscovered,
         attributes: nextAttrs,
       };
 
       await applyProgressionUpdates(profile, nextProfile, nextActivityLogs);
+      if (isNewDiscovery) {
+        setCreatureDiscoveryBanner({ creature: habitCreature });
+      }
       setXpToast({
         id: `hab_${habitId}_${Date.now()}`,
         message: `+${habit.xpReward} XP · +1 ${ATTRIBUTE_META[habit.attribute].label}`,
@@ -1140,6 +1318,7 @@ export default function App() {
     if (data.id) {
       const existing = goals.find((g) => g.id === data.id);
       if (!existing) return;
+      const targetXp = existing.xpAwarded ? existing.xpReward : fixedXp;
       const updated: Goal = {
         ...existing,
         title: data.title,
@@ -1151,7 +1330,12 @@ export default function App() {
         progress: existing.xpAwarded ? 100 : data.progress,
         useAutoProgress: data.useAutoProgress,
         status: existing.status === 'completed' ? 'completed' : data.status,
-        xpReward: existing.xpAwarded ? existing.xpReward : fixedXp,
+        xpReward: targetXp,
+        creatureId: resolveCreatureForEdit(
+          existing.creatureId,
+          targetXp,
+          existing.xpAwarded || existing.status === 'completed'
+        ),
       };
       setGoals((prev) => prev.map((g) => (g.id === updated.id ? updated : g)));
       await upsertGoal(updated);
@@ -1169,6 +1353,7 @@ export default function App() {
         status: 'active',
         xpReward: fixedXp,
         xpAwarded: false,
+        creatureId: pickRandomCreatureForXp(fixedXp).id,
         createdAt: new Date().toISOString(),
       };
       setGoals((prev) => [created, ...prev]);
@@ -1202,19 +1387,30 @@ export default function App() {
     const goal = goals.find((g) => g.id === goalId);
     if (!goal || goal.status === 'completed') return;
 
+    const nowIso = new Date().toISOString();
+    const goalCreature =
+      getCreatureById(goal.creatureId) ||
+      pickDeterministicCreatureForXp(goal.xpReward, goal.id);
     const shouldAward = !goal.xpAwarded && goal.xpReward > 0;
     const updated: Goal = {
       ...goal,
+      creatureId: goal.creatureId || goalCreature.id,
       progress: 100,
       status: 'completed',
       xpAwarded: true,
-      completedAt: new Date().toISOString(),
+      completedAt: nowIso,
     };
     setGoals((prev) => prev.map((g) => (g.id === goalId ? updated : g)));
     await upsertGoal(updated);
+    triggerDefeatAnim(goalId);
+
+    const isNewDiscovery = !profile.bestiaryDiscovered?.[goalCreature.id];
+    const nextDiscovered = isNewDiscovery
+      ? { ...(profile.bestiaryDiscovered || {}), [goalCreature.id]: nowIso }
+      : profile.bestiaryDiscovered;
 
     if (shouldAward) {
-      sound('complete');
+      sound(isNewDiscovery ? 'discovery' : 'defeat');
       const today = getTodayKey();
       const existingDay = activityLogs.find((a) => a.date === today) || {
         date: today,
@@ -1238,9 +1434,22 @@ export default function App() {
         ...profile,
         totalXp: profile.totalXp + goal.xpReward,
         totalGoalsCompleted: profile.totalGoalsCompleted + 1,
+        bestiaryDiscovered: nextDiscovered,
       };
       await applyProgressionUpdates(profile, nextProf, nextLogs);
+      if (isNewDiscovery) {
+        setCreatureDiscoveryBanner({ creature: goalCreature });
+      }
       setXpToast({ id: `goal_${goalId}_${Date.now()}`, message: `Goal Completed! +${goal.xpReward} XP` });
+    } else if (isNewDiscovery) {
+      sound('discovery');
+      const nextProf: CharacterProfile = {
+        ...profile,
+        bestiaryDiscovered: nextDiscovered,
+      };
+      setProfile(nextProf);
+      await saveProfile(nextProf);
+      setCreatureDiscoveryBanner({ creature: goalCreature });
     } else {
       sound('complete');
     }
@@ -1365,7 +1574,9 @@ export default function App() {
           <nav className="hidden md:flex items-center gap-1" aria-label="Primary">
             {NAV_ITEMS.map(({ id, label }) => {
               const active =
-                activeSection === id || (activeSection === 'stats' && id === 'character');
+                activeSection === id ||
+                ((activeSection === 'stats' || activeSection === 'bestiary') &&
+                  id === 'character');
               return (
                 <button
                   key={id}
@@ -1427,8 +1638,10 @@ export default function App() {
       <NotificationOverlay
         toasts={xpToast ? [xpToast] : []}
         achievement={achievementBanner}
+        creatureDiscovery={creatureDiscoveryBanner}
         onDismissToast={() => setXpToast(null)}
         onDismissAchievement={() => setAchievementBanner(null)}
+        onDismissCreatureDiscovery={() => setCreatureDiscoveryBanner(null)}
       />
 
       {/* Main Content with Horizontal Swipe Navigation */}
@@ -1459,6 +1672,7 @@ export default function App() {
             habitLogs={habitLogs}
             goals={goals}
             activityLogs={activityLogs}
+            recentlyDefeatedIds={recentlyDefeatedIds}
             weeklyBoss={currentBoss}
             weeklyBossState={weeklyBossState}
             weeklyCompletionsCount={weeklyCompletionsCount}
@@ -1490,6 +1704,7 @@ export default function App() {
           <MissionsView
             missions={missions}
             goals={goals}
+            recentlyDefeatedIds={recentlyDefeatedIds}
             onNewMission={(cat) => {
               setEditingMission(null);
               setDefaultMissionCategory(cat || 'daily');
@@ -1513,6 +1728,7 @@ export default function App() {
           <HabitsView
             habits={habits}
             habitLogs={habitLogs}
+            recentlyDefeatedIds={recentlyDefeatedIds}
             onNewHabit={() => {
               setEditingHabit(null);
               setHabitModalOpen(true);
@@ -1530,6 +1746,7 @@ export default function App() {
           <GoalsView
             goals={goals}
             missions={missions}
+            recentlyDefeatedIds={recentlyDefeatedIds}
             onNewGoal={() => {
               setEditingGoal(null);
               setGoalModalOpen(true);
@@ -1548,6 +1765,8 @@ export default function App() {
           <CharacterView
             profile={profile}
             activityLogs={activityLogs}
+            bestiaryDiscoveredCount={bestiaryStats.discoveredCount}
+            bestiaryTotalDefeats={bestiaryStats.totalDefeats}
             onUpdateName={(name) => void handleUpdateName(name)}
             onUpdateCharacter={(g, a) => void handleUpdateCharacter(g, a)}
             onSelectTitle={(t) => void handleSelectTitle(t)}
@@ -1555,9 +1774,28 @@ export default function App() {
               sound('click');
               navigateToSection('stats');
             }}
+            onOpenBestiary={() => {
+              sound('click');
+              navigateToSection('bestiary');
+            }}
             onOpenCard={() => {
               setCardModalType('character');
               setCardModalOpen(true);
+            }}
+          />
+        )}
+
+        {activeSection === 'bestiary' && (
+          <BestiaryView
+            profile={profile}
+            missions={missions}
+            habits={habits}
+            habitLogs={habitLogs}
+            goals={goals}
+            activityLogs={activityLogs}
+            onBack={() => {
+              sound('click');
+              navigateToSection('character');
             }}
           />
         )}
@@ -1600,7 +1838,9 @@ export default function App() {
         <div className="grid grid-cols-5 h-14">
           {NAV_ITEMS.map(({ id, label, Icon }) => {
             const active =
-              activeSection === id || (activeSection === 'stats' && id === 'character');
+              activeSection === id ||
+              ((activeSection === 'stats' || activeSection === 'bestiary') &&
+                id === 'character');
             return (
               <button
                 key={id}

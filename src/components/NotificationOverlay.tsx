@@ -1,6 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { RotateCcw } from 'lucide-react';
+import { BestiaryCreature, BESTIARY_TIER_MAP } from '../utils/bestiaryData';
 import { ComicStar } from './ComicAccents';
 import { PixelIcon } from './PixelSprites';
 
@@ -21,17 +22,27 @@ interface NotificationOverlayProps {
     title: string;
     description: string;
   } | null;
+  creatureDiscovery?: {
+    creature: BestiaryCreature;
+  } | null;
   onDismissToast?: (id: string) => void;
   onDismissAchievement?: () => void;
+  onDismissCreatureDiscovery?: () => void;
 }
 
 export const NotificationOverlay: React.FC<NotificationOverlayProps> = ({
   toasts,
   achievement,
+  creatureDiscovery,
   onDismissToast,
   onDismissAchievement,
+  onDismissCreatureDiscovery,
 }) => {
-  if (toasts.length === 0 && !achievement) return null;
+  if (toasts.length === 0 && !achievement && !creatureDiscovery) return null;
+
+  const discoveryTier = creatureDiscovery
+    ? BESTIARY_TIER_MAP[creatureDiscovery.creature.tier]
+    : null;
 
   return createPortal(
     <div
@@ -39,6 +50,38 @@ export const NotificationOverlay: React.FC<NotificationOverlayProps> = ({
       aria-atomic="true"
       className="fixed top-0 left-0 right-0 z-50 pointer-events-none pt-[calc(0.75rem+env(safe-area-inset-top,0px))] flex flex-col items-center gap-2 px-3 sm:px-4"
     >
+      {/* New Creature Discovered Banner */}
+      {creatureDiscovery && discoveryTier && (
+        <div
+          role="alert"
+          onClick={onDismissCreatureDiscovery}
+          className="pointer-events-auto w-full max-w-sm rpg-panel-gold p-3 flex items-center gap-3 animate-comic-burst shadow-[4px_4px_0_var(--rpg-ink)] cursor-pointer select-none"
+        >
+          <div className="w-14 h-14 shrink-0 bg-[var(--rpg-panel-inner)] border-2 border-[var(--rpg-ink)] shadow-[2px_2px_0_var(--rpg-ink)] flex items-center justify-center p-1">
+            <img
+              src={creatureDiscovery.creature.image}
+              alt={creatureDiscovery.creature.name}
+              draggable={false}
+              className="w-full h-full object-contain pixel-art select-none"
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5">
+              <ComicStar size={11} color="var(--rpg-gold)" />
+              <p className="font-pixel text-[10px] text-[var(--rpg-gold-hi)] font-bold tracking-wider">
+                NEW CREATURE DISCOVERED!
+              </p>
+            </div>
+            <p className="font-display text-sm font-extrabold text-[var(--rpg-text)] truncate mt-0.5">
+              {creatureDiscovery.creature.name}
+            </p>
+            <p className="text-[11px] font-semibold truncate" style={{ color: discoveryTier.color }}>
+              Tier {discoveryTier.roman} · {creatureDiscovery.creature.tierName}
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Achievement Unlocked Prominent Banner */}
       {achievement && (
         <div
@@ -96,3 +139,4 @@ export const NotificationOverlay: React.FC<NotificationOverlayProps> = ({
     document.body
   );
 };
+
