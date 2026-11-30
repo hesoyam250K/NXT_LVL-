@@ -1,7 +1,6 @@
 import {
   AchievementDef,
   ActivityLog,
-  ArchetypeId,
   AttributeKey,
   CharacterProfile,
   Mission,
@@ -107,20 +106,14 @@ export const ATTRIBUTE_META: Record<
   },
 };
 
-export const ARCHETYPES: {
-  id: ArchetypeId;
-  name: string;
-  attribute: AttributeKey;
-  identity: string;
-  color: string;
-}[] = [
-  { id: 'sage', name: 'Sage', attribute: 'mind', identity: 'Knowledge and wisdom', color: '#60a5fa' },
-  { id: 'vanguard', name: 'Vanguard', attribute: 'body', identity: 'Strength and endurance', color: '#e05252' },
-  { id: 'seeker', name: 'Seeker', attribute: 'soul', identity: 'Purpose and inner growth', color: '#a78bfa' },
-  { id: 'warden', name: 'Warden', attribute: 'heart', identity: 'Empathy and resilience', color: '#f472b6' },
-  { id: 'sentinel', name: 'Sentinel', attribute: 'character', identity: 'Discipline and integrity', color: '#d4a64a' },
-  { id: 'envoy', name: 'Envoy', attribute: 'social', identity: 'Communication and influence', color: '#34d399' },
-];
+export {
+  CHARACTERS,
+  FEMALE_CHARACTERS,
+  MALE_CHARACTERS,
+  getCharacterById,
+  getCharactersByGender,
+  getCounterpartForGender,
+} from './characters';
 
 export const THEME_OPTIONS: {
   id: ThemeId;

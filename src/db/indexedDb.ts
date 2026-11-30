@@ -8,6 +8,7 @@ import {
   Mission,
 } from '../types/rpg';
 import { getTodayKey } from '../utils/date';
+import { resolveMigratedIdentity } from '../utils/characters';
 
 const DB_NAME = 'nxtlvl_rpg_db';
 const DB_VERSION = 1;
@@ -27,7 +28,7 @@ export function createDefaultProfile(): CharacterProfile {
     onboarded: false,
     name: 'Adventurer',
     gender: 'male',
-    archetype: 'sentinel',
+    archetype: 'warrior',
     activeTitle: 'The Novice',
     unlockedTitles: ['The Novice'],
     totalXp: 0,
@@ -132,9 +133,13 @@ export interface LoadedRpgState {
 
 function normalizeProfile(raw: CharacterProfile): CharacterProfile {
   const def = createDefaultProfile();
+  const migrated = resolveMigratedIdentity(raw);
   return {
     ...def,
     ...raw,
+    gender: migrated.gender,
+    archetype: migrated.archetype,
+    needsCharacterSelection: migrated.needsCharacterSelection,
     attributes: { ...def.attributes, ...(raw.attributes || {}) },
     settings: { ...def.settings, ...(raw.settings || {}) },
     unlockedTitles:

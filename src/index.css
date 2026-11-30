@@ -407,3 +407,9 @@ input[type="range"]:focus-visible::-webkit-slider-thumb {
     animation: none;
   }
 }
+
+.pixel-art {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+

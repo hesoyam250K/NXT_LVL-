@@ -1,9 +1,9 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Check, Download, Share2 } from 'lucide-react';
 import { CharacterProfile } from '../types/rpg';
+import { getCharacterById } from '../utils/characters';
 import {
   ACHIEVEMENTS,
-  ARCHETYPES,
   ATTRIBUTE_KEYS,
   ATTRIBUTE_META,
   calculateLevelState,
@@ -47,7 +47,8 @@ export const CardGeneratorModal: React.FC<CardGeneratorModalProps> = ({
   if (!isOpen) return null;
 
   const levelState = calculateLevelState(profile.totalXp);
-  const archetype = ARCHETYPES.find((a) => a.id === profile.archetype) || ARCHETYPES[0];
+  const character = getCharacterById(profile.archetype, profile.gender);
+  const characterAttr = ATTRIBUTE_META[character.attribute];
 
   const toggleBadge = (id: string) => {
     setSelectedBadges((prev) => {
@@ -182,22 +183,36 @@ export const CardGeneratorModal: React.FC<CardGeneratorModalProps> = ({
                 <p className="font-mono-num text-sm font-bold text-[var(--rpg-gold-hi)]">
                   +{victoryData.xpReward} XP Earned
                 </p>
-                <p className="text-xs text-[var(--rpg-muted)] pt-1">
-                  Conquered by <strong className="text-[var(--rpg-text)]">{profile.name}</strong>
-                </p>
+                <div className="pt-2 flex items-center justify-center gap-2.5">
+                  <div className="border-2 border-[var(--rpg-ink)] shadow-[2px_2px_0_var(--rpg-ink)] shrink-0">
+                    <PixelAvatar archetype={character.id} gender={profile.gender} size={44} />
+                  </div>
+                  <div className="text-left">
+                    <p className="text-xs font-bold text-[var(--rpg-text)]">{profile.name}</p>
+                    <p className="text-[10px] font-semibold" style={{ color: character.color }}>
+                      {character.name}
+                    </p>
+                  </div>
+                </div>
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="flex items-center gap-3">
-                  <div className="border-2 border-[var(--rpg-ink)] bg-[var(--rpg-panel-inner)] p-1.5 shrink-0 shadow-[2px_2px_0_var(--rpg-ink)]">
-                    <PixelAvatar archetype={profile.archetype} gender={profile.gender} size={64} />
+                  <div className="border-2 border-[var(--rpg-ink)] bg-[var(--rpg-panel-inner)] shrink-0 shadow-[2px_2px_0_var(--rpg-ink)]">
+                    <PixelAvatar archetype={character.id} gender={profile.gender} size={68} />
                   </div>
                   <div className="min-w-0">
                     <h3 className="font-display text-base font-extrabold text-[var(--rpg-text)] truncate">
                       {profile.name}
                     </h3>
-                    <p className="text-xs font-semibold" style={{ color: archetype.color }}>
-                      {archetype.name}
+                    <p className="text-xs font-bold" style={{ color: character.color }}>
+                      {character.name}
+                    </p>
+                    <p className="text-[11px] text-[var(--rpg-muted)] capitalize">
+                      {profile.gender} ·{' '}
+                      <span style={{ color: characterAttr.color }} className="font-semibold">
+                        {characterAttr.label}
+                      </span>
                     </p>
                     <p className="text-[11px] text-[var(--rpg-muted)] truncate">{profile.activeTitle}</p>
                   </div>

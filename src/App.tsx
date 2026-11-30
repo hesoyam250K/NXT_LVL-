@@ -77,6 +77,7 @@ import { LevelUpModal } from './components/LevelUpModal';
 import { MissionModal } from './components/MissionModal';
 import { HabitModal } from './components/HabitModal';
 import { GoalModal } from './components/GoalModal';
+import { CharacterMigrationModal } from './components/CharacterMigrationModal';
 import { OnboardingView } from './views/OnboardingView';
 import { HomeView } from './views/HomeView';
 import { MissionsView } from './views/MissionsView';
@@ -332,7 +333,8 @@ export default function App() {
     goalModalOpen ||
     settingsOpen ||
     cardModalOpen ||
-    levelUpTarget !== null;
+    levelUpTarget !== null ||
+    Boolean(profile.onboarded && profile.needsCharacterSelection);
 
   const resetSwipeTransform = useCallback((animate = true) => {
     const el = swipeContainerRef.current;
@@ -626,6 +628,7 @@ export default function App() {
       name: data.name,
       gender: data.gender,
       archetype: data.archetype,
+      needsCharacterSelection: false,
       lastProcessedDate: getTodayKey(),
     };
     setProfile(next);
@@ -1234,18 +1237,17 @@ export default function App() {
     await saveProfile(next);
   };
 
-  const handleSelectGender = async (gender: Gender) => {
-    sound('click');
-    const next = { ...profile, gender };
+  const handleUpdateCharacter = async (gender: Gender, archetype: ArchetypeId) => {
+    sound('complete');
+    const next: CharacterProfile = {
+      ...profile,
+      gender,
+      archetype,
+      needsCharacterSelection: false,
+    };
     setProfile(next);
     await saveProfile(next);
-  };
-
-  const handleSelectArchetype = async (archetype: ArchetypeId) => {
-    sound('click');
-    const next = { ...profile, archetype };
-    setProfile(next);
-    await saveProfile(next);
+    setXpToast({ id: `char_${Date.now()}`, message: 'Character updated' });
   };
 
   const handleSelectTitle = async (activeTitle: string) => {
@@ -1570,8 +1572,7 @@ export default function App() {
             profile={profile}
             activityLogs={activityLogs}
             onUpdateName={(name) => void handleUpdateName(name)}
-            onSelectGender={(g) => void handleSelectGender(g)}
-            onSelectArchetype={(a) => void handleSelectArchetype(a)}
+            onUpdateCharacter={(g, a) => void handleUpdateCharacter(g, a)}
             onSelectTitle={(t) => void handleSelectTitle(t)}
             onOpenSettings={() => setSettingsOpen(true)}
             onOpenCard={() => {
@@ -1687,6 +1688,12 @@ export default function App() {
           challengeTitle: currentBoss.title,
           xpReward: currentBoss.rewardXp,
         }}
+      />
+
+      <CharacterMigrationModal
+        isOpen={profile.onboarded && Boolean(profile.needsCharacterSelection)}
+        profile={profile}
+        onConfirm={(g, a) => void handleUpdateCharacter(g, a)}
       />
     </div>
   );

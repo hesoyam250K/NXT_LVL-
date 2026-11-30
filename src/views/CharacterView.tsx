@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Download, Edit2, Settings } from 'lucide-react';
 import {
   ActivityLog,
@@ -7,8 +7,11 @@ import {
   Gender,
 } from '../types/rpg';
 import {
+  getCharacterById,
+  getCounterpartForGender,
+} from '../utils/characters';
+import {
   ACHIEVEMENTS,
-  ARCHETYPES,
   ATTRIBUTE_KEYS,
   ATTRIBUTE_META,
   calculateLevelState,
@@ -19,13 +22,13 @@ import {
 import { PixelAvatar, PixelIcon } from '../components/PixelSprites';
 import { ComicStar, HandUnderline } from '../components/ComicAccents';
 import { CustomSelect } from '../components/CustomSelect';
+import { CharacterSelectorGrid } from '../components/CharacterSelectorGrid';
 
 interface CharacterViewProps {
   profile: CharacterProfile;
   activityLogs: ActivityLog[];
   onUpdateName: (name: string) => void;
-  onSelectGender: (gender: Gender) => void;
-  onSelectArchetype: (archetype: ArchetypeId) => void;
+  onUpdateCharacter: (gender: Gender, archetype: ArchetypeId) => void;
   onSelectTitle: (title: string) => void;
   onOpenSettings: () => void;
   onOpenCard: () => void;
@@ -35,8 +38,7 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
   profile,
   activityLogs,
   onUpdateName,
-  onSelectGender,
-  onSelectArchetype,
+  onUpdateCharacter,
   onSelectTitle,
   onOpenSettings,
   onOpenCard,
@@ -44,15 +46,32 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(profile.name);
 
+  // Draft selection state for previewing before saving
+  const [draftGender, setDraftGender] = useState<Gender>(profile.gender);
+  const [draftArchetype, setDraftArchetype] = useState<ArchetypeId>(profile.archetype);
+  const [savedFeedback, setSavedFeedback] = useState(false);
+
   // Progressive disclosure toggles
-  const [showCustomize, setShowCustomize] = useState(false);
+  const [showCustomize, setShowCustomize] = useState(true);
   const [showBadges, setShowBadges] = useState(false);
   const [showRanks, setShowRanks] = useState(false);
+
+  useEffect(() => {
+    setDraftGender(profile.gender);
+    setDraftArchetype(profile.archetype);
+  }, [profile.gender, profile.archetype]);
+
+  const currentChar = getCharacterById(profile.archetype, profile.gender);
+  const currentAttr = ATTRIBUTE_META[currentChar.attribute];
+
+  const previewChar = getCharacterById(draftArchetype, draftGender);
+  const previewAttr = ATTRIBUTE_META[previewChar.attribute];
+  const hasCharacterChanges =
+    draftGender !== profile.gender || previewChar.id !== currentChar.id;
 
   const levelState = calculateLevelState(profile.totalXp);
   const { longestStreak } = calculateStreaks(activityLogs);
   const bestDayXp = activityLogs.reduce((max, a) => Math.max(max, a.xpEarned), 0);
-  const currentArch = ARCHETYPES.find((a) => a.id === profile.archetype) || ARCHETYPES[0];
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
@@ -63,6 +82,13 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
       setNameInput(profile.name);
     }
     setEditingName(false);
+  };
+
+  const handleSaveCharacterSelection = () => {
+    const resolved = getCounterpartForGender(previewChar.id, draftGender);
+    onUpdateCharacter(draftGender, resolved.id);
+    setSavedFeedback(true);
+    window.setTimeout(() => setSavedFeedback(false), 2200);
   };
 
   const unlockedAchCount = Object.keys(profile.unlockedAchievements).length;
@@ -84,8 +110,8 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
       {/* Character Identity Plate */}
       <section className="notebook-entry p-4 sm:p-5 space-y-4">
         <div className="flex items-start gap-3.5 sm:gap-4">
-          <div className="border-2 border-[var(--rpg-ink)] shadow-[3px_3px_0_var(--rpg-ink)] bg-[var(--rpg-panel-inner)] p-1 shrink-0">
-            <PixelAvatar archetype={profile.archetype} gender={profile.gender} size={72} />
+          <div className="border-2 border-[var(--rpg-ink)] shadow-[3px_3px_0_var(--rpg-ink)] bg-[var(--rpg-panel-inner)] shrink-0">
+            <PixelAvatar archetype={currentChar.id} gender={profile.gender} size={76} />
           </div>
 
           <div className="min-w-0 flex-1">
@@ -134,15 +160,20 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
               </div>
             )}
 
-            <p className="text-xs font-semibold mt-0.5" style={{ color: currentArch.color }}>
-              {currentArch.name}
-              <span className="text-[var(--rpg-muted)] font-normal"> · {profile.activeTitle}</span>
+            <p className="text-xs font-bold mt-0.5 truncate" style={{ color: currentChar.color }}>
+              {currentChar.name}
+              <span className="text-[var(--rpg-muted)] font-normal capitalize">
+                {' '}· {profile.gender} ·{' '}
+              </span>
+              <span style={{ color: currentAttr.color }}>{currentAttr.label}</span>
             </p>
 
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs">
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
               <span className="font-semibold" style={{ color: levelState.rank.color }}>
                 {levelState.rank.name}
               </span>
+              <span className="text-[var(--rpg-muted)]" aria-hidden="true">·</span>
+              <span className="text-[var(--rpg-muted)]">{profile.activeTitle}</span>
               <span className="text-[var(--rpg-muted)]" aria-hidden="true">·</span>
               <span className="font-mono-num text-[var(--rpg-muted)]">
                 {profile.totalXp.toLocaleString()} XP
@@ -185,7 +216,83 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
         </div>
       </section>
 
-      {/* Six Core RPG Attributes */}
+      {/* FIRST: Customize Look & Archetype (EXPLICITLY ABOVE Six Attributes) */}
+      <section className="notebook-entry p-4 sm:p-5 space-y-3">
+        <button
+          type="button"
+          onClick={() => setShowCustomize((v) => !v)}
+          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
+          aria-expanded={showCustomize}
+        >
+          <div>
+            <h2 className="font-display text-lg font-extrabold text-[var(--rpg-text)]">
+              Customize Look &amp; Archetype
+            </h2>
+            <p className="text-xs text-[var(--rpg-muted)] capitalize">
+              {currentChar.name} · {profile.gender} · {currentAttr.label} (identity only)
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
+            <span>{showCustomize ? 'Hide' : 'Change'}</span>
+            {showCustomize ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          </span>
+        </button>
+
+        {showCustomize && (
+          <div className="space-y-4 pt-3 border-t-2 border-[var(--rpg-border)]">
+            {/* Live Preview of Selected Character */}
+            <div className="rpg-panel-inner p-3 flex flex-wrap items-center justify-between gap-3 border-2 border-[var(--rpg-border-hi)]">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="border-2 border-[var(--rpg-ink)] shadow-[2px_2px_0_var(--rpg-ink)] shrink-0">
+                  <PixelAvatar archetype={previewChar.id} gender={draftGender} size={64} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-[var(--rpg-muted)]">
+                    {hasCharacterChanges ? 'Previewing new selection' : 'Current character'}
+                  </p>
+                  <p className="font-display text-sm sm:text-base font-extrabold text-[var(--rpg-text)] truncate">
+                    {previewChar.name}
+                  </p>
+                  <p className="text-xs capitalize text-[var(--rpg-muted)]">
+                    {draftGender} ·{' '}
+                    <span className="font-semibold" style={{ color: previewAttr.color }}>
+                      {previewAttr.label}
+                    </span>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={!hasCharacterChanges}
+                onClick={handleSaveCharacterSelection}
+                className={`rpg-btn shrink-0 ${
+                  hasCharacterChanges ? 'rpg-btn-primary' : 'opacity-60 cursor-default'
+                }`}
+              >
+                <Check className="w-4 h-4" />
+                <span>{savedFeedback ? 'Saved' : hasCharacterChanges ? 'Save Character' : 'Selected'}</span>
+              </button>
+            </div>
+
+            <CharacterSelectorGrid
+              gender={draftGender}
+              archetype={previewChar.id}
+              onChange={(nextGender, nextArch) => {
+                setSavedFeedback(false);
+                setDraftGender(nextGender);
+                setDraftArchetype(nextArch);
+              }}
+            />
+
+            <p className="text-[11px] text-[var(--rpg-muted)]">
+              Changing your character look or archetype updates your portrait everywhere without resetting any XP, attributes, achievements, or quests.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* SECOND: Six Core RPG Attributes (EXPLICITLY BELOW Customize Look & Archetype) */}
       <section className="notebook-entry p-4 sm:p-5 space-y-3">
         <div>
           <h2 className="font-display text-lg font-extrabold text-[var(--rpg-text)]">
@@ -239,83 +346,6 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
             );
           })}
         </div>
-      </section>
-
-      {/* Collapsible Customize Look & Archetype */}
-      <section className="notebook-entry p-4 space-y-3">
-        <button
-          type="button"
-          onClick={() => setShowCustomize((v) => !v)}
-          className="w-full min-h-[44px] flex items-center justify-between gap-2 text-left"
-          aria-expanded={showCustomize}
-        >
-          <div>
-            <h2 className="font-display text-base font-extrabold text-[var(--rpg-text)]">
-              Customize Look &amp; Archetype
-            </h2>
-            <p className="text-xs text-[var(--rpg-muted)] capitalize">
-              {profile.gender} · {currentArch.name} (visual only)
-            </p>
-          </div>
-          <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">
-            <span>{showCustomize ? 'Hide' : 'Change'}</span>
-            {showCustomize ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </span>
-        </button>
-
-        {showCustomize && (
-          <div className="space-y-3 pt-3 border-t-2 border-[var(--rpg-border)]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-[var(--rpg-muted)]">
-                Visual style only — no stat or XP bonuses.
-              </p>
-              <div className="flex gap-1.5">
-                {(['male', 'female'] as Gender[]).map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => onSelectGender(g)}
-                    className={`min-h-[40px] px-3 text-xs font-display font-bold border-2 capitalize transition-colors ${
-                      profile.gender === g
-                        ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                        : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)]'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {ARCHETYPES.map((arch) => {
-                const selected = profile.archetype === arch.id;
-                return (
-                  <button
-                    key={arch.id}
-                    type="button"
-                    onClick={() => onSelectArchetype(arch.id)}
-                    className={`min-h-[58px] p-2.5 border-2 text-left transition-colors ${
-                      selected
-                        ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                        : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] hover:border-[var(--rpg-border-hi)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="font-display font-bold text-sm" style={{ color: arch.color }}>
-                        {arch.name}
-                      </p>
-                      {selected && <ComicStar size={12} color="var(--rpg-accent)" />}
-                    </div>
-                    <p className="text-[11px] text-[var(--rpg-muted)] truncate mt-0.5">
-                      {arch.identity}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
       </section>
 
       {/* Collapsible Badges & Records */}
@@ -413,7 +443,9 @@ export const CharacterView: React.FC<CharacterViewProps> = ({
               Rank Ladder
             </h2>
             <p className="text-xs text-[var(--rpg-muted)]">
-              Current rank: <strong style={{ color: levelState.rank.color }}>{levelState.rank.name}</strong> (Lv. {levelState.rank.minLevel}–{levelState.rank.maxLevel})
+              Current rank:{' '}
+              <strong style={{ color: levelState.rank.color }}>{levelState.rank.name}</strong> (Lv.{' '}
+              {levelState.rank.minLevel}–{levelState.rank.maxLevel})
             </p>
           </div>
           <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--rpg-muted)] shrink-0">

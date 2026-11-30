@@ -2,7 +2,23 @@ export type NavTab = 'home' | 'quests' | 'habits' | 'character' | 'stats';
 export type QuestsSubTab = 'missions' | 'goals' | 'calendar';
 
 export type Gender = 'male' | 'female';
-export type ArchetypeId = 'sage' | 'vanguard' | 'seeker' | 'warden' | 'sentinel' | 'envoy';
+export type FemaleArchetypeId =
+  | 'huntress'
+  | 'sorceress'
+  | 'assassin'
+  | 'oracle'
+  | 'valkyrie'
+  | 'enchantress';
+
+export type MaleArchetypeId =
+  | 'warrior'
+  | 'rogue'
+  | 'scholar'
+  | 'knight'
+  | 'wanderer'
+  | 'alchemist';
+
+export type ArchetypeId = FemaleArchetypeId | MaleArchetypeId;
 
 export type ThemeId =
   | 'charcoal-emerald'
@@ -138,6 +154,7 @@ export interface CharacterProfile {
   name: string;
   gender: Gender;
   archetype: ArchetypeId;
+  needsCharacterSelection?: boolean;
   activeTitle: string;
   unlockedTitles: string[];
   totalXp: number;

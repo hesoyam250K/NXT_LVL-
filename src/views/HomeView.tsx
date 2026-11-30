@@ -22,9 +22,9 @@ import {
   WeeklyBossState,
 } from '../types/rpg';
 import { addDays, formatShortDate, getTodayKey, isHabitScheduledOnDate } from '../utils/date';
+import { getCharacterById } from '../utils/characters';
 import {
   ACHIEVEMENTS,
-  ARCHETYPES,
   ATTRIBUTE_META,
   calculateLevelState,
   calculateStreaks,
@@ -80,7 +80,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   const levelState = calculateLevelState(profile.totalXp);
   const { currentStreak } = calculateStreaks(activityLogs, today);
-  const archetype = ARCHETYPES.find((a) => a.id === profile.archetype) || ARCHETYPES[0];
+  const character = getCharacterById(profile.archetype, profile.gender);
+  const characterAttr = ATTRIBUTE_META[character.attribute];
 
   const todayActivity = activityLogs.find((a) => a.date === today);
   const yesterdayActivity = activityLogs.find((a) => a.date === yesterday);
@@ -196,9 +197,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   {profile.name}
                 </h1>
                 <p className="text-xs text-[var(--rpg-muted)] truncate">
-                  <span className="font-semibold" style={{ color: archetype.color }}>
-                    {archetype.name}
+                  <span className="font-bold" style={{ color: character.color }}>
+                    {character.name}
                   </span>
+                  <span aria-hidden="true"> · </span>
+                  <span style={{ color: characterAttr.color }}>{characterAttr.label}</span>
                   <span aria-hidden="true"> · </span>
                   <span style={{ color: levelState.rank.color }}>{levelState.rank.name}</span>
                 </p>
