@@ -32,7 +32,17 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'prompt',
-        includeAssets: ['nxt-lvl-logo.jpg', 'favicon.ico', 'favicon.png', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png', 'og-image.png'],
+        includeAssets: [
+          'nxt-lvl-logo.jpg',
+          'icons/favicon-v2.ico',
+          'icons/favicon-32-v2.png',
+          'icons/favicon-48-v2.png',
+          'icons/apple-touch-icon-v2.png',
+          'icons/icon-192-v2.png',
+          'icons/icon-512-v2.png',
+          'icons/icon-maskable-512-v2.png',
+          'og-image.png',
+        ],
         manifest: {
           id: '/',
           name: 'NXT LVL — Life RPG',
@@ -46,19 +56,19 @@ export default defineConfig(() => {
           scope: '/',
           icons: [
             {
-              src: '/pwa-192x192.png',
+              src: '/icons/icon-192-v2.png',
               sizes: '192x192',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-512x512.png',
+              src: '/icons/icon-512-v2.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/icons/icon-maskable-512-v2.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',
