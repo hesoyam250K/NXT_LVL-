@@ -375,7 +375,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-xs text-[var(--rpg-muted)]">
                 Character: <strong className="text-[var(--rpg-text)]">{pendingImport.profile.name}</strong> ·{' '}
                 {pendingImport.missions.length} quests · {pendingImport.habits.length} habits ·{' '}
-                {(pendingImport.goals || []).length} goals · {(pendingImport.codexEntries || []).length} codex. This replaces current data.
+                {(pendingImport.goals || []).length} goals · {(pendingImport.codexEntries || []).length} notes. This replaces current data.
               </p>
               <div className="flex gap-2">
                 <button

@@ -2,6 +2,8 @@ import {
   ActivityLog,
   AppBackupPayload,
   CharacterProfile,
+  CodexBlock,
+  CodexBlockKind,
   CodexEntry,
   Goal,
   Habit,
@@ -198,6 +200,17 @@ function normalizeProfile(raw: CharacterProfile): CharacterProfile {
   };
 }
 
+const VALID_BLOCK_KINDS = new Set<CodexBlockKind>([
+  'paragraph',
+  'bullet',
+  'number',
+  'check',
+]);
+
+function makeFallbackBlockId(seed: string, idx: number): string {
+  return `blk_${seed}_${idx}`;
+}
+
 function normalizeCodexEntry(raw: unknown): CodexEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
@@ -207,31 +220,77 @@ function normalizeCodexEntry(raw: unknown): CodexEntry | null {
   const updatedAt = typeof obj.updatedAt === 'string' ? obj.updatedAt : createdAt;
   const title = typeof obj.title === 'string' ? obj.title : '';
 
-  if (obj.type === 'note') {
+  if (Array.isArray(obj.blocks)) {
+    const blocks: CodexBlock[] = obj.blocks
+      .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+      .map((b, idx) => {
+        const kind: CodexBlockKind =
+          typeof b.kind === 'string' && VALID_BLOCK_KINDS.has(b.kind as CodexBlockKind)
+            ? (b.kind as CodexBlockKind)
+            : 'paragraph';
+        return {
+          id:
+            typeof b.id === 'string' && b.id
+              ? b.id
+              : makeFallbackBlockId(obj.id as string, idx),
+          kind,
+          text: typeof b.text === 'string' ? b.text : '',
+          ...(kind === 'check' ? { completed: Boolean(b.completed) } : {}),
+        };
+      });
+
     return {
       id: obj.id,
-      type: 'note',
       title,
-      content: typeof obj.content === 'string' ? obj.content : '',
+      blocks:
+        blocks.length > 0
+          ? blocks
+          : [{ id: makeFallbackBlockId(obj.id, 0), kind: 'paragraph', text: '' }],
       createdAt,
       updatedAt,
     };
   }
 
-  if (obj.type === 'list') {
+  // Legacy separate note migration -> paragraph blocks
+  if (obj.type === 'note' || typeof obj.content === 'string') {
+    const content = typeof obj.content === 'string' ? obj.content : '';
+    const lines = content.length > 0 ? content.split(/\r?\n/) : [''];
+    const blocks: CodexBlock[] = lines.map((line, idx) => ({
+      id: makeFallbackBlockId(obj.id as string, idx),
+      kind: 'paragraph',
+      text: line,
+    }));
+    return {
+      id: obj.id,
+      title,
+      blocks,
+      createdAt,
+      updatedAt,
+    };
+  }
+
+  // Legacy standalone list migration -> note containing checklist blocks
+  if (obj.type === 'list' || Array.isArray(obj.items)) {
     const rawItems = Array.isArray(obj.items) ? obj.items : [];
-    const items = rawItems
+    const blocks: CodexBlock[] = rawItems
       .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
       .map((item, idx) => ({
-        id: typeof item.id === 'string' && item.id ? item.id : `item_${idx}_${Date.now()}`,
+        id:
+          typeof item.id === 'string' && item.id
+            ? item.id
+            : makeFallbackBlockId(obj.id as string, idx),
+        kind: 'check' as const,
         text: typeof item.text === 'string' ? item.text : '',
         completed: Boolean(item.completed),
       }));
+
     return {
       id: obj.id,
-      type: 'list',
       title,
-      items,
+      blocks:
+        blocks.length > 0
+          ? blocks
+          : [{ id: makeFallbackBlockId(obj.id, 0), kind: 'check', text: '', completed: false }],
       createdAt,
       updatedAt,
     };
@@ -333,10 +392,32 @@ export async function loadAllData(): Promise<LoadedRpgState> {
     }
   }
 
+  const migratedCodexToWrite: CodexEntry[] = [];
   const codexEntries = (rawCodex || [])
-    .map(normalizeCodexEntry)
+    .map((raw) => {
+      const normalized = normalizeCodexEntry(raw);
+      if (
+        normalized &&
+        raw &&
+        typeof raw === 'object' &&
+        (!Array.isArray((raw as Record<string, unknown>).blocks) ||
+          'type' in (raw as Record<string, unknown>))
+      ) {
+        migratedCodexToWrite.push(normalized);
+      }
+      return normalized;
+    })
     .filter((entry): entry is CodexEntry => entry !== null)
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
+  if (migratedCodexToWrite.length > 0) {
+    const codexTx = db.transaction(STORES.CODEX_ENTRIES, 'readwrite');
+    const codexStore = codexTx.objectStore(STORES.CODEX_ENTRIES);
+    for (const entry of migratedCodexToWrite) {
+      codexStore.put(entry);
+    }
+    await writeTxDone(codexTx);
+  }
 
   return {
     profile,

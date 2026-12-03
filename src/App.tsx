@@ -1658,7 +1658,7 @@ export default function App() {
         setXpToast({
           id: `codex_del_${entryId}_${Date.now()}`,
           type: 'info',
-          message: deleted.type === 'note' ? 'Note deleted' : 'List deleted',
+          message: 'Note deleted',
           undoLabel: 'Undo',
           onUndo: () => {
             sound('click');

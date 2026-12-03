@@ -1,82 +1,67 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
-  ArrowDown,
+  AlignLeft,
   ArrowLeft,
-  ArrowUp,
-  ArrowUpDown,
   Check,
   CheckSquare,
   FileText,
+  List,
+  ListOrdered,
   Plus,
   Search,
   Trash2,
   X,
 } from 'lucide-react';
-import { CodexEntry, CodexList, CodexListItem, CodexNote } from '../types/rpg';
+import { CodexBlock, CodexBlockKind, CodexNote } from '../types/rpg';
 import { formatShortDate } from '../utils/date';
 import { HandUnderline } from '../components/ComicAccents';
 import { PixelIcon } from '../components/PixelSprites';
 import { QuestsHubTabs } from '../components/QuestsHubTabs';
 
 interface CodexViewProps {
-  entries: CodexEntry[];
+  entries: CodexNote[];
   activeQuestsCount: number;
   onSelectQuests: () => void;
-  onSaveEntry: (entry: CodexEntry) => Promise<void> | void;
+  onSaveEntry: (entry: CodexNote) => Promise<void> | void;
   onDeleteEntry: (entryId: string, options?: { silent?: boolean }) => Promise<void> | void;
   onNotify?: (message: string) => void;
 }
 
-function makeCodexId(prefix: 'note' | 'list' | 'item'): string {
+function makeId(prefix: 'note' | 'blk'): string {
   return `cdx_${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function AutoSizeTextarea({
-  value,
-  onChange,
-  onKeyDown,
-  placeholder,
-  className,
-  minRows = 1,
-  ariaLabel,
-  autoFocus,
-}: {
-  value: string;
-  onChange: (val: string) => void;
-  onKeyDown?: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
-  placeholder?: string;
-  className?: string;
-  minRows?: number;
-  ariaLabel?: string;
-  autoFocus?: boolean;
-}) {
-  const ref = useRef<HTMLTextAreaElement | null>(null);
+function createEmptyBlock(kind: CodexBlockKind = 'paragraph', text = ''): CodexBlock {
+  return {
+    id: makeId('blk'),
+    kind,
+    text,
+    ...(kind === 'check' ? { completed: false } : {}),
+  };
+}
 
-  const syncHeight = useCallback(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
-  }, []);
+function getNumberedLabel(blocks: CodexBlock[], index: number): number {
+  let n = 1;
+  for (let i = index - 1; i >= 0; i--) {
+    if (blocks[i].kind === 'number') {
+      n++;
+    } else {
+      break;
+    }
+  }
+  return n;
+}
 
-  useEffect(() => {
-    syncHeight();
-  }, [value, syncHeight]);
-
-  return (
-    <textarea
-      ref={ref}
-      rows={minRows}
-      value={value}
-      autoFocus={autoFocus}
-      aria-label={ariaLabel}
-      placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={onKeyDown}
-      onInput={syncHeight}
-      className={className}
-    />
-  );
+function isNoteBlank(title: string, blocks: CodexBlock[]): boolean {
+  if (title.trim().length > 0) return false;
+  return blocks.every((b) => b.kind === 'paragraph' && b.text.trim().length === 0);
 }
 
 export const CodexView: React.FC<CodexViewProps> = ({
@@ -88,53 +73,37 @@ export const CodexView: React.FC<CodexViewProps> = ({
   onNotify,
 }) => {
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [filterType, setFilterType] = useState<'all' | 'note' | 'list'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
-  const selectedEntry = useMemo(
+  const selectedNote = useMemo(
     () => (selectedId ? entries.find((e) => e.id === selectedId) ?? null : null),
     [entries, selectedId]
   );
 
-  // If the currently viewed entry is deleted externally (e.g. reset), return to overview cleanly
   useEffect(() => {
-    if (selectedId && !selectedEntry) {
+    if (selectedId && !selectedNote) {
       setSelectedId(null);
     }
-  }, [selectedId, selectedEntry]);
+  }, [selectedId, selectedNote]);
 
-  const notesCount = useMemo(
-    () => entries.filter((e) => e.type === 'note').length,
-    [entries]
-  );
-  const listsCount = useMemo(
-    () => entries.filter((e) => e.type === 'list').length,
-    [entries]
-  );
-
-  const filteredEntries = useMemo(() => {
+  const filteredNotes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return entries
-      .filter((entry) => {
-        if (filterType !== 'all' && entry.type !== filterType) return false;
+      .filter((note) => {
         if (!q) return true;
-        if (entry.title.toLowerCase().includes(q)) return true;
-        if (entry.type === 'note') {
-          return entry.content.toLowerCase().includes(q);
-        }
-        return entry.items.some((item) => item.text.toLowerCase().includes(q));
+        if (note.title.toLowerCase().includes(q)) return true;
+        return note.blocks.some((b) => b.text.toLowerCase().includes(q));
       })
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }, [entries, filterType, searchQuery]);
+  }, [entries, searchQuery]);
 
   const handleCreateNote = async () => {
     const now = new Date().toISOString();
     const created: CodexNote = {
-      id: makeCodexId('note'),
-      type: 'note',
+      id: makeId('note'),
       title: '',
-      content: '',
+      blocks: [createEmptyBlock('paragraph', '')],
       createdAt: now,
       updatedAt: now,
     };
@@ -143,54 +112,20 @@ export const CodexView: React.FC<CodexViewProps> = ({
     setSelectedId(created.id);
   };
 
-  const handleCreateList = async () => {
-    const now = new Date().toISOString();
-    const created: CodexList = {
-      id: makeCodexId('list'),
-      type: 'list',
-      title: '',
-      items: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    await onSaveEntry(created);
-    setConfirmDeleteId(null);
-    setSelectedId(created.id);
-  };
-
-  if (selectedEntry?.type === 'note') {
+  if (selectedNote) {
     return (
       <NoteEditor
-        note={selectedEntry}
-        onSave={onSaveEntry}
-        onBack={async (wasCompletelyBlank) => {
-          if (wasCompletelyBlank) {
-            await onDeleteEntry(selectedEntry.id, { silent: true });
-          }
-          setSelectedId(null);
-        }}
-        onDelete={async () => {
-          await onDeleteEntry(selectedEntry.id);
-          setSelectedId(null);
-        }}
-      />
-    );
-  }
-
-  if (selectedEntry?.type === 'list') {
-    return (
-      <ListEditor
-        list={selectedEntry}
+        note={selectedNote}
         onSave={onSaveEntry}
         onNotify={onNotify}
         onBack={async (wasCompletelyBlank) => {
           if (wasCompletelyBlank) {
-            await onDeleteEntry(selectedEntry.id, { silent: true });
+            await onDeleteEntry(selectedNote.id, { silent: true });
           }
           setSelectedId(null);
         }}
         onDelete={async () => {
-          await onDeleteEntry(selectedEntry.id);
+          await onDeleteEntry(selectedNote.id);
           setSelectedId(null);
         }}
       />
@@ -208,49 +143,38 @@ export const CodexView: React.FC<CodexViewProps> = ({
       />
 
       {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="flex items-center justify-between gap-2.5">
         <div className="min-w-0">
           <h2 className="font-display text-xl font-extrabold text-[var(--rpg-text)]">
             Codex
           </h2>
           <HandUnderline color="var(--rpg-gold)" className="w-20" />
           <p className="text-xs text-[var(--rpg-muted)] mt-0.5 font-mono-num">
-            {notesCount} {notesCount === 1 ? 'note' : 'notes'} · {listsCount}{' '}
-            {listsCount === 1 ? 'list' : 'lists'}
+            {entries.length} {entries.length === 1 ? 'note' : 'notes'}
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => void handleCreateNote()}
-            className="rpg-btn rpg-btn-primary"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>New Note</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCreateList()}
-            className="rpg-btn rpg-btn-gold"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>New List</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => void handleCreateNote()}
+          className="rpg-btn rpg-btn-primary shrink-0"
+        >
+          <Plus className="w-4 h-4 shrink-0" />
+          <span>New Note</span>
+        </button>
       </div>
 
-      {/* Search & Type Filter */}
+      {/* Search */}
       {entries.length > 0 && (
-        <div className="rpg-panel p-2 space-y-2">
+        <div className="rpg-panel p-2">
           <div className="relative flex items-center">
             <Search className="w-4 h-4 text-[var(--rpg-muted)] absolute left-3 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search notes and lists..."
-              aria-label="Search Codex entries"
+              placeholder="Search notes..."
+              aria-label="Search Codex notes"
               className="w-full min-h-[42px] bg-[var(--rpg-panel-inner)] border-2 border-[var(--rpg-border)] focus:border-[var(--rpg-gold)] pl-9 pr-9 text-base sm:text-sm text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)] focus:outline-none"
             />
             {searchQuery && (
@@ -264,241 +188,151 @@ export const CodexView: React.FC<CodexViewProps> = ({
               </button>
             )}
           </div>
-
-          <div className="grid grid-cols-3 gap-1.5">
-            {(
-              [
-                { id: 'all', label: `All (${entries.length})` },
-                { id: 'note', label: `Notes (${notesCount})` },
-                { id: 'list', label: `Lists (${listsCount})` },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilterType(tab.id)}
-                className={`min-h-[38px] px-2 text-xs font-display font-bold border-2 transition-colors cursor-pointer whitespace-nowrap ${
-                  filterType === tab.id
-                    ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
-                    : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
         </div>
       )}
 
-      {/* Entries Grid / Empty States */}
+      {/* Notes Grid / Empty States */}
       {entries.length === 0 ? (
         <div className="notebook-entry p-6 text-center space-y-3">
           <div className="flex justify-center">
             <PixelIcon name="scroll" size={32} color="var(--rpg-gold)" />
           </div>
-          <div className="space-y-1 max-w-sm mx-auto">
+          <div className="space-y-1 max-w-xs mx-auto">
             <h3 className="font-display text-base font-extrabold text-[var(--rpg-text)]">
-              Your personal notebook
+              No notes yet
             </h3>
             <p className="text-xs text-[var(--rpg-muted)] leading-relaxed">
-              Keep random thoughts, project ideas, reminders, and quick checklists here—free from XP, quests, or monsters.
+              Write notes, ideas, and checklists here. No XP or monsters.
             </p>
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => void handleCreateNote()}
-              className="rpg-btn rpg-btn-primary"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create Note</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleCreateList()}
-              className="rpg-btn rpg-btn-gold"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create List</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void handleCreateNote()}
+            className="rpg-btn rpg-btn-primary"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Note</span>
+          </button>
         </div>
-      ) : filteredEntries.length === 0 ? (
+      ) : filteredNotes.length === 0 ? (
         <div className="notebook-entry p-6 text-center space-y-3">
           <p className="text-sm text-[var(--rpg-muted)]">
-            {searchQuery.trim()
-              ? `No ${filterType === 'all' ? 'entries' : `${filterType}s`} match "${searchQuery.trim()}".`
-              : filterType === 'note'
-              ? 'No notes yet.'
-              : 'No lists yet.'}
+            No notes match &ldquo;{searchQuery.trim()}&rdquo;.
           </p>
-          {searchQuery.trim() ? (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery('');
-                setFilterType('all');
-              }}
-              className="rpg-btn"
-            >
-              Clear Filter
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => void (filterType === 'list' ? handleCreateList() : handleCreateNote())}
-              className="rpg-btn rpg-btn-primary"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{filterType === 'list' ? 'Create List' : 'Create Note'}</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setSearchQuery('')}
+            className="rpg-btn"
+          >
+            Clear Search
+          </button>
         </div>
       ) : (
         <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {filteredEntries.map((entry) => {
-            const isNote = entry.type === 'note';
-            const isConfirmingDelete = confirmDeleteId === entry.id;
-            const dateLabel = formatShortDate(entry.updatedAt.slice(0, 10));
+          {filteredNotes.map((note) => {
+            const isConfirmingDelete = confirmDeleteId === note.id;
+            const dateLabel = formatShortDate(note.updatedAt.slice(0, 10));
+            const checkBlocks = note.blocks.filter((b) => b.kind === 'check');
+            const doneChecks = checkBlocks.filter((b) => b.completed).length;
 
-            if (isNote) {
-              const previewText = entry.content.trim();
-              return (
-                <li key={entry.id} className="notebook-entry rpg-interactive p-4 flex flex-col justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmDeleteId(null);
-                      setSelectedId(entry.id);
-                    }}
-                    className="w-full text-left space-y-1.5 cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--rpg-muted)]">
-                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--rpg-accent-hi)]">
-                        <FileText className="w-3.5 h-3.5 shrink-0" />
-                        <span>Note</span>
-                      </span>
-                      <span className="font-mono-num shrink-0">{dateLabel}</span>
-                    </div>
-
-                    <h3 className="font-display text-base font-bold text-[var(--rpg-text)] leading-snug break-words">
-                      {entry.title.trim() || 'Untitled Note'}
-                    </h3>
-
-                    <p className="text-xs text-[var(--rpg-muted)] leading-relaxed line-clamp-2 whitespace-pre-line break-words">
-                      {previewText || 'Empty note'}
-                    </p>
-                  </button>
-
-                  <div className="pt-2 border-t border-[var(--rpg-border)] flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmDeleteId(null);
-                        setSelectedId(entry.id);
-                      }}
-                      className="text-xs font-semibold text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] min-h-[36px] inline-flex items-center cursor-pointer"
-                    >
-                      Open note
-                    </button>
-
-                    {isConfirmingDelete ? (
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setConfirmDeleteId(null);
-                            void onDeleteEntry(entry.id);
-                          }}
-                          className="min-h-[36px] px-2.5 text-xs bg-[var(--rpg-danger)] text-white font-bold border-2 border-[var(--rpg-ink)] cursor-pointer"
-                        >
-                          Delete
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="min-h-[36px] px-2.5 text-xs bg-[var(--rpg-panel-inner)] text-[var(--rpg-muted)] border border-[var(--rpg-border)] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(entry.id)}
-                        aria-label={`Delete note ${entry.title || 'Untitled Note'}`}
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
-                  </div>
-                </li>
-              );
-            }
-
-            // List card
-            const totalItems = entry.items.length;
-            const doneItems = entry.items.filter((i) => i.completed).length;
-            const previewItems = entry.items.slice(0, 3);
-            const remainingCount = Math.max(0, totalItems - previewItems.length);
+            const nonEmptyBlocks = note.blocks.filter(
+              (b) => b.text.trim().length > 0 || b.kind === 'check'
+            );
+            const previewBlocks = nonEmptyBlocks.slice(0, 3);
+            const remainingCount = Math.max(0, nonEmptyBlocks.length - previewBlocks.length);
 
             return (
-              <li key={entry.id} className="notebook-entry rpg-interactive p-4 flex flex-col justify-between gap-3">
+              <li
+                key={note.id}
+                className="notebook-entry rpg-interactive p-4 flex flex-col justify-between gap-3"
+              >
                 <button
                   type="button"
                   onClick={() => {
                     setConfirmDeleteId(null);
-                    setSelectedId(entry.id);
+                    setSelectedId(note.id);
                   }}
                   className="w-full text-left space-y-2 cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--rpg-muted)]">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--rpg-gold-hi)]">
-                      <CheckSquare className="w-3.5 h-3.5 shrink-0" />
-                      <span>List</span>
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
+                      <span>Note</span>
                     </span>
                     <span className="font-mono-num shrink-0">
-                      {doneItems}/{totalItems} · {dateLabel}
+                      {checkBlocks.length > 0 ? `${doneChecks}/${checkBlocks.length} done · ` : ''}
+                      {dateLabel}
                     </span>
                   </div>
 
                   <h3 className="font-display text-base font-bold text-[var(--rpg-text)] leading-snug break-words">
-                    {entry.title.trim() || 'Untitled List'}
+                    {note.title.trim() || 'Untitled Note'}
                   </h3>
 
-                  {totalItems === 0 ? (
-                    <p className="text-xs text-[var(--rpg-muted)]">No items yet</p>
+                  {previewBlocks.length === 0 ? (
+                    <p className="text-xs text-[var(--rpg-muted)]">Empty note</p>
                   ) : (
-                    <ul className="space-y-1">
-                      {previewItems.map((item) => (
-                        <li key={item.id} className="flex items-center gap-2 text-xs min-w-0">
-                          <span
-                            className={`w-3.5 h-3.5 shrink-0 border flex items-center justify-center ${
-                              item.completed
-                                ? 'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e]'
-                                : 'bg-[var(--rpg-bg)] border-[var(--rpg-border-hi)]'
-                            }`}
-                          >
-                            {item.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </span>
-                          <span
-                            className={`truncate ${
-                              item.completed
-                                ? 'line-through text-[var(--rpg-muted)]'
-                                : 'text-[var(--rpg-text)]'
-                            }`}
-                          >
-                            {item.text || 'Untitled item'}
-                          </span>
-                        </li>
-                      ))}
+                    <div className="space-y-1">
+                      {previewBlocks.map((block) => {
+                        const blockIdx = note.blocks.indexOf(block);
+                        if (block.kind === 'check') {
+                          return (
+                            <div key={block.id} className="flex items-center gap-2 text-xs min-w-0">
+                              <span
+                                className={`w-3.5 h-3.5 shrink-0 border flex items-center justify-center ${
+                                  block.completed
+                                    ? 'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e]'
+                                    : 'bg-[var(--rpg-bg)] border-[var(--rpg-border-hi)]'
+                                }`}
+                              >
+                                {block.completed && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                              </span>
+                              <span
+                                className={`truncate ${
+                                  block.completed
+                                    ? 'line-through text-[var(--rpg-muted)]'
+                                    : 'text-[var(--rpg-muted)]'
+                                }`}
+                              >
+                                {block.text || 'Untitled item'}
+                              </span>
+                            </div>
+                          );
+                        }
+
+                        if (block.kind === 'bullet') {
+                          return (
+                            <p key={block.id} className="text-xs text-[var(--rpg-muted)] truncate">
+                              <span className="text-[var(--rpg-gold-hi)] mr-1.5">•</span>
+                              {block.text}
+                            </p>
+                          );
+                        }
+
+                        if (block.kind === 'number') {
+                          const num = getNumberedLabel(note.blocks, blockIdx);
+                          return (
+                            <p key={block.id} className="text-xs text-[var(--rpg-muted)] truncate">
+                              <span className="font-mono-num text-[var(--rpg-accent-hi)] mr-1.5">
+                                {num}.
+                              </span>
+                              {block.text}
+                            </p>
+                          );
+                        }
+
+                        return (
+                          <p key={block.id} className="text-xs text-[var(--rpg-muted)] line-clamp-2 break-words">
+                            {block.text}
+                          </p>
+                        );
+                      })}
                       {remainingCount > 0 && (
-                        <li className="text-[11px] text-[var(--rpg-muted)] pl-5.5 font-mono-num">
+                        <p className="text-[11px] text-[var(--rpg-muted)] font-mono-num">
                           +{remainingCount} more
-                        </li>
+                        </p>
                       )}
-                    </ul>
+                    </div>
                   )}
                 </button>
 
@@ -507,11 +341,11 @@ export const CodexView: React.FC<CodexViewProps> = ({
                     type="button"
                     onClick={() => {
                       setConfirmDeleteId(null);
-                      setSelectedId(entry.id);
+                      setSelectedId(note.id);
                     }}
                     className="text-xs font-semibold text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] min-h-[36px] inline-flex items-center cursor-pointer"
                   >
-                    Open list
+                    Open
                   </button>
 
                   {isConfirmingDelete ? (
@@ -520,7 +354,7 @@ export const CodexView: React.FC<CodexViewProps> = ({
                         type="button"
                         onClick={() => {
                           setConfirmDeleteId(null);
-                          void onDeleteEntry(entry.id);
+                          void onDeleteEntry(note.id);
                         }}
                         className="min-h-[36px] px-2.5 text-xs bg-[var(--rpg-danger)] text-white font-bold border-2 border-[var(--rpg-ink)] cursor-pointer"
                       >
@@ -537,8 +371,8 @@ export const CodexView: React.FC<CodexViewProps> = ({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(entry.id)}
-                      aria-label={`Delete list ${entry.title || 'Untitled List'}`}
+                      onClick={() => setConfirmDeleteId(note.id)}
+                      aria-label={`Delete note ${note.title || 'Untitled Note'}`}
                       className="min-h-[36px] min-w-[36px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -556,87 +390,482 @@ export const CodexView: React.FC<CodexViewProps> = ({
 
 interface NoteEditorProps {
   note: CodexNote;
-  onSave: (entry: CodexEntry) => Promise<void> | void;
+  onSave: (entry: CodexNote) => Promise<void> | void;
   onBack: (wasCompletelyBlank: boolean) => Promise<void>;
   onDelete: () => Promise<void>;
+  onNotify?: (message: string) => void;
 }
 
-const NoteEditor: React.FC<NoteEditorProps> = ({ note, onSave, onBack, onDelete }) => {
+const NoteEditor: React.FC<NoteEditorProps> = ({
+  note,
+  onSave,
+  onBack,
+  onDelete,
+  onNotify,
+}) => {
+  const initialBlocks = useMemo(
+    () => (note.blocks.length > 0 ? note.blocks : [createEmptyBlock('paragraph', '')]),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [note.id]
+  );
   const [title, setTitle] = useState(note.title);
-  const [content, setContent] = useState(note.content);
+  const [blocks, setBlocks] = useState<CodexBlock[]>(initialBlocks);
+  const [activeBlockId, setActiveBlockId] = useState<string>(initialBlocks[0]?.id ?? '');
   const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const noteRef = useRef(note);
-  const draftRef = useRef({ title: note.title, content: note.content });
+  const draftRef = useRef({ title: note.title, blocks: initialBlocks });
   const dirtyRef = useRef(false);
   const timerRef = useRef<number | null>(null);
   const deletingRef = useRef(false);
+
+  const blockTextareaRefs = useRef<Map<string, HTMLTextAreaElement>>(new Map());
+  const pendingFocusRef = useRef<{ id: string; cursor: number } | null>(null);
 
   useEffect(() => {
     noteRef.current = note;
   }, [note]);
 
-  const flushSave = useCallback(() => {
+  const syncAllHeights = useCallback(() => {
+    blockTextareaRefs.current.forEach((el) => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    });
+  }, []);
+
+  useLayoutEffect(() => {
+    syncAllHeights();
+    const pending = pendingFocusRef.current;
+    if (pending) {
+      pendingFocusRef.current = null;
+      const targetEl = blockTextareaRefs.current.get(pending.id);
+      if (targetEl) {
+        targetEl.focus();
+        const clamped = Math.max(0, Math.min(pending.cursor, targetEl.value.length));
+        try {
+          targetEl.setSelectionRange(clamped, clamped);
+        } catch {
+          // ignore selection issues on unsupported inputs
+        }
+      }
+    }
+  }, [blocks, syncAllHeights]);
+
+  // Auto-focus first line when opening a brand new empty note
+  useEffect(() => {
+    if (isNoteBlank(note.title, note.blocks) && note.blocks[0]) {
+      const el = blockTextareaRefs.current.get(note.blocks[0].id);
+      if (el) {
+        el.focus();
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const commitImmediately = useCallback(
+    (nextTitle: string, nextBlocks: CodexBlock[]) => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      draftRef.current = { title: nextTitle, blocks: nextBlocks };
+      dirtyRef.current = false;
+      if (deletingRef.current) return;
+      void onSave({
+        ...noteRef.current,
+        title: nextTitle,
+        blocks: nextBlocks,
+        updatedAt: new Date().toISOString(),
+      });
+      setSaveState('saved');
+    },
+    [onSave]
+  );
+
+  const flushDebounced = useCallback(() => {
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current);
       timerRef.current = null;
     }
     if (deletingRef.current || !dirtyRef.current) return;
     dirtyRef.current = false;
-    const current = noteRef.current;
-    const { title: nextTitle, content: nextContent } = draftRef.current;
     void onSave({
-      ...current,
-      title: nextTitle,
-      content: nextContent,
+      ...noteRef.current,
+      title: draftRef.current.title,
+      blocks: draftRef.current.blocks,
       updatedAt: new Date().toISOString(),
     });
     setSaveState('saved');
   }, [onSave]);
 
-  const scheduleSave = useCallback(
-    (nextTitle: string, nextContent: string) => {
-      draftRef.current = { title: nextTitle, content: nextContent };
+  const scheduleDebounced = useCallback(
+    (nextTitle: string, nextBlocks: CodexBlock[]) => {
+      draftRef.current = { title: nextTitle, blocks: nextBlocks };
       dirtyRef.current = true;
       setSaveState('saving');
       if (timerRef.current !== null) {
         window.clearTimeout(timerRef.current);
       }
       timerRef.current = window.setTimeout(() => {
-        flushSave();
-      }, 280);
+        flushDebounced();
+      }, 260);
     },
-    [flushSave]
+    [flushDebounced]
   );
 
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        flushSave();
+        flushDebounced();
       }
     };
-    const onPageHide = () => flushSave();
+    const onPageHide = () => flushDebounced();
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', onPageHide);
-      flushSave();
+      flushDebounced();
     };
-  }, [flushSave]);
+  }, [flushDebounced]);
 
   const handleBackClick = async () => {
-    flushSave();
-    const blank = !draftRef.current.title.trim() && !draftRef.current.content.trim();
+    flushDebounced();
+    const blank = isNoteBlank(draftRef.current.title, draftRef.current.blocks);
     if (blank) {
       deletingRef.current = true;
     }
     await onBack(blank);
   };
 
+  const applyBlockKind = (targetKind: CodexBlockKind) => {
+    const targetIdx = blocks.findIndex((b) => b.id === activeBlockId);
+    const resolvedIdx = targetIdx !== -1 ? targetIdx : blocks.length - 1;
+    const current = blocks[resolvedIdx];
+
+    if (!current) {
+      const created = createEmptyBlock(targetKind, '');
+      const nextBlocks = [created];
+      setBlocks(nextBlocks);
+      setActiveBlockId(created.id);
+      pendingFocusRef.current = { id: created.id, cursor: 0 };
+      commitImmediately(title, nextBlocks);
+      return;
+    }
+
+    const nextKind: CodexBlockKind =
+      targetKind === 'paragraph'
+        ? 'paragraph'
+        : current.kind === targetKind
+        ? 'paragraph'
+        : targetKind;
+
+    const nextBlocks = blocks.map((b, i) =>
+      i === resolvedIdx
+        ? {
+            id: b.id,
+            kind: nextKind,
+            text: b.text,
+            ...(nextKind === 'check' ? { completed: Boolean(b.completed) } : {}),
+          }
+        : b
+    );
+    setBlocks(nextBlocks);
+    setActiveBlockId(current.id);
+    const el = blockTextareaRefs.current.get(current.id);
+    pendingFocusRef.current = {
+      id: current.id,
+      cursor: el ? el.selectionStart ?? current.text.length : current.text.length,
+    };
+    commitImmediately(title, nextBlocks);
+  };
+
+  const handleBlockChange = (index: number, rawValue: string) => {
+    const block = blocks[index];
+    if (!block) return;
+
+    // Handle Enter/newlines emitted directly through mobile virtual keyboards (e.g. Android Gboard)
+    if (/[\r\n]/.test(rawValue)) {
+      const parts = rawValue.split(/\r?\n/);
+      if (parts.length === 2 && block.kind !== 'paragraph' && parts[0].trim() === '' && parts[1] === '') {
+        const nextBlocks = blocks.map((b, i) =>
+          i === index ? { id: b.id, kind: 'paragraph' as const, text: '' } : b
+        );
+        setBlocks(nextBlocks);
+        pendingFocusRef.current = { id: block.id, cursor: 0 };
+        commitImmediately(title, nextBlocks);
+        return;
+      }
+
+      const inserted = parts.map((line, lineIdx) =>
+        lineIdx === 0 ? { ...block, text: line } : createEmptyBlock(block.kind, line)
+      );
+      const nextBlocks = [
+        ...blocks.slice(0, index),
+        ...inserted,
+        ...blocks.slice(index + 1),
+      ];
+      const target = inserted[inserted.length - 1];
+      setBlocks(nextBlocks);
+      setActiveBlockId(target.id);
+      pendingFocusRef.current = { id: target.id, cursor: 0 };
+      commitImmediately(title, nextBlocks);
+      return;
+    }
+
+    // Natural auto-shortcuts at start of paragraph line (Samsung Notes style)
+    let nextKind = block.kind;
+    let nextText = rawValue;
+    let nextCompleted = block.completed;
+    let shortcutApplied = false;
+
+    if (block.kind === 'paragraph') {
+      if (rawValue.startsWith('- ') || rawValue.startsWith('* ')) {
+        nextKind = 'bullet';
+        nextText = rawValue.slice(2);
+        shortcutApplied = true;
+      } else if (rawValue.startsWith('1. ')) {
+        nextKind = 'number';
+        nextText = rawValue.slice(3);
+        shortcutApplied = true;
+      } else if (rawValue.startsWith('[] ') || rawValue.startsWith('[ ] ')) {
+        nextKind = 'check';
+        nextText = rawValue.startsWith('[ ] ') ? rawValue.slice(4) : rawValue.slice(3);
+        nextCompleted = false;
+        shortcutApplied = true;
+      }
+    }
+
+    const nextBlocks = blocks.map((b, i) =>
+      i === index
+        ? {
+            id: b.id,
+            kind: nextKind,
+            text: nextText,
+            ...(nextKind === 'check' ? { completed: Boolean(nextCompleted) } : {}),
+          }
+        : b
+    );
+    setBlocks(nextBlocks);
+    if (shortcutApplied) {
+      pendingFocusRef.current = { id: block.id, cursor: nextText.length };
+      commitImmediately(title, nextBlocks);
+    } else {
+      scheduleDebounced(title, nextBlocks);
+    }
+  };
+
+  const handleToggleCheck = (index: number) => {
+    const target = blocks[index];
+    if (!target || target.kind !== 'check') return;
+    const nextBlocks = blocks.map((b, i) =>
+      i === index ? { ...b, completed: !b.completed } : b
+    );
+    setBlocks(nextBlocks);
+    commitImmediately(title, nextBlocks);
+  };
+
+  const handleBlockKeyDown = (
+    index: number,
+    e: React.KeyboardEvent<HTMLTextAreaElement>
+  ) => {
+    const block = blocks[index];
+    if (!block) return;
+    const el = e.currentTarget;
+    const selStart = el.selectionStart ?? 0;
+    const selEnd = el.selectionEnd ?? 0;
+
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+
+      // Pressing Enter on an empty list/check line exits back to normal paragraph
+      if (block.kind !== 'paragraph' && block.text.trim() === '') {
+        const nextBlocks = blocks.map((b, i) =>
+          i === index ? { id: b.id, kind: 'paragraph' as const, text: '' } : b
+        );
+        setBlocks(nextBlocks);
+        pendingFocusRef.current = { id: block.id, cursor: 0 };
+        commitImmediately(title, nextBlocks);
+        return;
+      }
+
+      const before = block.text.slice(0, selStart);
+      const after = block.text.slice(selEnd);
+      const newBlock = createEmptyBlock(block.kind, after);
+
+      const nextBlocks = [
+        ...blocks.slice(0, index),
+        { ...block, text: before },
+        newBlock,
+        ...blocks.slice(index + 1),
+      ];
+      setBlocks(nextBlocks);
+      setActiveBlockId(newBlock.id);
+      pendingFocusRef.current = { id: newBlock.id, cursor: 0 };
+      commitImmediately(title, nextBlocks);
+      return;
+    }
+
+    if (e.key === 'Backspace' && selStart === 0 && selEnd === 0) {
+      if (block.kind !== 'paragraph') {
+        e.preventDefault();
+        const nextBlocks = blocks.map((b, i) =>
+          i === index ? { id: b.id, kind: 'paragraph' as const, text: b.text } : b
+        );
+        setBlocks(nextBlocks);
+        pendingFocusRef.current = { id: block.id, cursor: 0 };
+        commitImmediately(title, nextBlocks);
+        return;
+      }
+
+      if (index > 0) {
+        e.preventDefault();
+        const prev = blocks[index - 1];
+        const joinCursor = prev.text.length;
+        const merged: CodexBlock = {
+          ...prev,
+          text: prev.text + block.text,
+        };
+        const nextBlocks = [
+          ...blocks.slice(0, index - 1),
+          merged,
+          ...blocks.slice(index + 1),
+        ];
+        setBlocks(nextBlocks);
+        setActiveBlockId(prev.id);
+        pendingFocusRef.current = { id: prev.id, cursor: joinCursor };
+        commitImmediately(title, nextBlocks);
+        return;
+      }
+    }
+
+    if (e.key === 'ArrowUp' && selStart === 0 && selEnd === 0 && index > 0) {
+      e.preventDefault();
+      const prev = blocks[index - 1];
+      setActiveBlockId(prev.id);
+      pendingFocusRef.current = { id: prev.id, cursor: prev.text.length };
+      const prevEl = blockTextareaRefs.current.get(prev.id);
+      if (prevEl) {
+        prevEl.focus();
+        prevEl.setSelectionRange(prev.text.length, prev.text.length);
+      }
+      return;
+    }
+
+    if (
+      e.key === 'ArrowDown' &&
+      selStart === block.text.length &&
+      selEnd === block.text.length &&
+      index < blocks.length - 1
+    ) {
+      e.preventDefault();
+      const next = blocks[index + 1];
+      setActiveBlockId(next.id);
+      const nextEl = blockTextareaRefs.current.get(next.id);
+      if (nextEl) {
+        nextEl.focus();
+        nextEl.setSelectionRange(0, 0);
+      }
+    }
+  };
+
+  const handleBlockPaste = (
+    index: number,
+    e: React.ClipboardEvent<HTMLTextAreaElement>
+  ) => {
+    const pasted = e.clipboardData.getData('text/plain');
+    if (!pasted || !/[\r\n]/.test(pasted)) return;
+
+    e.preventDefault();
+    const block = blocks[index];
+    if (!block) return;
+
+    const el = e.currentTarget;
+    const selStart = el.selectionStart ?? 0;
+    const selEnd = el.selectionEnd ?? 0;
+    const before = block.text.slice(0, selStart);
+    const after = block.text.slice(selEnd);
+
+    const lines = pasted.split(/\r?\n/);
+    const inserted: CodexBlock[] = [];
+    lines.forEach((rawLine, lineIdx) => {
+      const isFirst = lineIdx === 0;
+      const isLast = lineIdx === lines.length - 1;
+      const textPart = `${isFirst ? before : ''}${rawLine}${isLast ? after : ''}`;
+      if (isFirst) {
+        inserted.push({ ...block, text: textPart });
+      } else {
+        inserted.push(createEmptyBlock(block.kind, textPart));
+      }
+    });
+
+    const nextBlocks = [
+      ...blocks.slice(0, index),
+      ...inserted,
+      ...blocks.slice(index + 1),
+    ];
+    const lastInserted = inserted[inserted.length - 1];
+    setBlocks(nextBlocks);
+    setActiveBlockId(lastInserted.id);
+    pendingFocusRef.current = {
+      id: lastInserted.id,
+      cursor: Math.max(0, lastInserted.text.length - after.length),
+    };
+    commitImmediately(title, nextBlocks);
+  };
+
+  const handleRemoveBlock = (index: number) => {
+    if (blocks.length <= 1) {
+      const resetBlock = createEmptyBlock('paragraph', '');
+      const nextBlocks = [resetBlock];
+      setBlocks(nextBlocks);
+      setActiveBlockId(resetBlock.id);
+      pendingFocusRef.current = { id: resetBlock.id, cursor: 0 };
+      commitImmediately(title, nextBlocks);
+      return;
+    }
+    const targetPrev = blocks[Math.max(0, index - 1)];
+    const nextBlocks = [...blocks.slice(0, index), ...blocks.slice(index + 1)];
+    setBlocks(nextBlocks);
+    if (targetPrev) {
+      setActiveBlockId(targetPrev.id);
+    }
+    commitImmediately(title, nextBlocks);
+  };
+
+  const handleClearChecked = () => {
+    const checkedCount = blocks.filter((b) => b.kind === 'check' && b.completed).length;
+    if (checkedCount === 0) return;
+    const remaining = blocks.filter((b) => !(b.kind === 'check' && b.completed));
+    const nextBlocks =
+      remaining.length > 0 ? remaining : [createEmptyBlock('paragraph', '')];
+    setBlocks(nextBlocks);
+    if (!nextBlocks.some((b) => b.id === activeBlockId)) {
+      setActiveBlockId(nextBlocks[0].id);
+    }
+    commitImmediately(title, nextBlocks);
+    onNotify?.(`Cleared ${checkedCount} checked ${checkedCount === 1 ? 'item' : 'items'}`);
+  };
+
+  const handleCanvasBottomTap = () => {
+    const last = blocks[blocks.length - 1];
+    if (!last) return;
+    setActiveBlockId(last.id);
+    const el = blockTextareaRefs.current.get(last.id);
+    if (el) {
+      el.focus();
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+    }
+  };
+
+  const activeBlock = blocks.find((b) => b.id === activeBlockId) || blocks[blocks.length - 1];
+  const activeKind: CodexBlockKind = activeBlock?.kind ?? 'paragraph';
+  const checkedCount = blocks.filter((b) => b.kind === 'check' && b.completed).length;
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Editor Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <button
@@ -690,446 +919,190 @@ const NoteEditor: React.FC<NoteEditorProps> = ({ note, onSave, onBack, onDelete 
         </div>
       </div>
 
-      {/* Plain-Text Writing Area */}
-      <div className="notebook-entry p-4 sm:p-5 space-y-3">
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--rpg-muted)]">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--rpg-accent-hi)]">
-            <FileText className="w-3.5 h-3.5" />
-            <span>Note</span>
-          </span>
-          <span className="font-mono-num">
-            Updated {formatShortDate(note.updatedAt.slice(0, 10))}
-          </span>
-        </div>
-
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => {
-            const next = e.target.value;
-            setTitle(next);
-            scheduleSave(next, content);
-          }}
-          placeholder="Note title"
-          aria-label="Note title"
-          maxLength={140}
-          className="w-full bg-transparent border-b-2 border-[var(--rpg-border)] focus:border-[var(--rpg-accent)] pb-2 font-display text-lg sm:text-xl font-extrabold text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)] focus:outline-none"
-        />
-
-        <AutoSizeTextarea
-          value={content}
-          onChange={(next) => {
-            setContent(next);
-            scheduleSave(title, next);
-          }}
-          minRows={10}
-          autoFocus={!note.title && !note.content}
-          placeholder="Write your thoughts, ideas, or reminders here..."
-          ariaLabel="Note content"
-          className="w-full min-h-[42dvh] bg-transparent text-base leading-relaxed text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)] focus:outline-none resize-none"
-        />
-      </div>
-    </div>
-  );
-};
-
-interface ListEditorProps {
-  list: CodexList;
-  onSave: (entry: CodexEntry) => Promise<void> | void;
-  onBack: (wasCompletelyBlank: boolean) => Promise<void>;
-  onDelete: () => Promise<void>;
-  onNotify?: (message: string) => void;
-}
-
-const ListEditor: React.FC<ListEditorProps> = ({
-  list,
-  onSave,
-  onBack,
-  onDelete,
-  onNotify,
-}) => {
-  const [title, setTitle] = useState(list.title);
-  const [items, setItems] = useState<CodexListItem[]>(list.items);
-  const [newItemText, setNewItemText] = useState('');
-  const [reorderMode, setReorderMode] = useState(false);
-  const [saveState, setSaveState] = useState<'saved' | 'saving'>('saved');
-  const [confirmDelete, setConfirmDelete] = useState(false);
-
-  const newItemInputRef = useRef<HTMLInputElement | null>(null);
-  const listRef = useRef(list);
-  const draftRef = useRef({ title: list.title, items: list.items });
-  const dirtyRef = useRef(false);
-  const timerRef = useRef<number | null>(null);
-  const deletingRef = useRef(false);
-
-  useEffect(() => {
-    listRef.current = list;
-  }, [list]);
-
-  const commitImmediately = useCallback(
-    (nextTitle: string, nextItems: CodexListItem[]) => {
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-        timerRef.current = null;
-      }
-      draftRef.current = { title: nextTitle, items: nextItems };
-      dirtyRef.current = false;
-      if (deletingRef.current) return;
-      void onSave({
-        ...listRef.current,
-        title: nextTitle,
-        items: nextItems,
-        updatedAt: new Date().toISOString(),
-      });
-      setSaveState('saved');
-    },
-    [onSave]
-  );
-
-  const flushDebounced = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-    if (deletingRef.current || !dirtyRef.current) return;
-    dirtyRef.current = false;
-    void onSave({
-      ...listRef.current,
-      title: draftRef.current.title,
-      items: draftRef.current.items,
-      updatedAt: new Date().toISOString(),
-    });
-    setSaveState('saved');
-  }, [onSave]);
-
-  const scheduleDebounced = useCallback(
-    (nextTitle: string, nextItems: CodexListItem[]) => {
-      draftRef.current = { title: nextTitle, items: nextItems };
-      dirtyRef.current = true;
-      setSaveState('saving');
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-      timerRef.current = window.setTimeout(() => {
-        flushDebounced();
-      }, 280);
-    },
-    [flushDebounced]
-  );
-
-  useEffect(() => {
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') {
-        flushDebounced();
-      }
-    };
-    const onPageHide = () => flushDebounced();
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pagehide', onPageHide);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pagehide', onPageHide);
-      flushDebounced();
-    };
-  }, [flushDebounced]);
-
-  const handleBackClick = async () => {
-    flushDebounced();
-    const blank =
-      !draftRef.current.title.trim() && draftRef.current.items.length === 0;
-    if (blank) {
-      deletingRef.current = true;
-    }
-    await onBack(blank);
-  };
-
-  const handleAddItem = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = newItemText.trim();
-    if (!trimmed) return;
-    const createdItem: CodexListItem = {
-      id: makeCodexId('item'),
-      text: trimmed,
-      completed: false,
-    };
-    const nextItems = [...items, createdItem];
-    setItems(nextItems);
-    setNewItemText('');
-    commitImmediately(title, nextItems);
-    newItemInputRef.current?.focus();
-  };
-
-  const handleToggleItem = (itemId: string) => {
-    const nextItems = items.map((item) =>
-      item.id === itemId ? { ...item, completed: !item.completed } : item
-    );
-    setItems(nextItems);
-    commitImmediately(title, nextItems);
-  };
-
-  const handleEditItemText = (itemId: string, text: string) => {
-    const nextItems = items.map((item) =>
-      item.id === itemId ? { ...item, text } : item
-    );
-    setItems(nextItems);
-    scheduleDebounced(title, nextItems);
-  };
-
-  const handleDeleteItem = (itemId: string) => {
-    const nextItems = items.filter((item) => item.id !== itemId);
-    setItems(nextItems);
-    commitImmediately(title, nextItems);
-    if (nextItems.length <= 1) {
-      setReorderMode(false);
-    }
-  };
-
-  const handleMoveItem = (index: number, direction: -1 | 1) => {
-    const targetIndex = index + direction;
-    if (targetIndex < 0 || targetIndex >= items.length) return;
-    const nextItems = [...items];
-    const [moved] = nextItems.splice(index, 1);
-    nextItems.splice(targetIndex, 0, moved);
-    setItems(nextItems);
-    commitImmediately(title, nextItems);
-  };
-
-  const handleClearCompleted = () => {
-    const doneCount = items.filter((i) => i.completed).length;
-    if (doneCount === 0) return;
-    const nextItems = items.filter((i) => !i.completed);
-    setItems(nextItems);
-    commitImmediately(title, nextItems);
-    onNotify?.(`Cleared ${doneCount} completed ${doneCount === 1 ? 'item' : 'items'}`);
-  };
-
-  const doneCount = items.filter((i) => i.completed).length;
-
-  return (
-    <div className="space-y-4">
-      {/* Editor Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => void handleBackClick()}
-          className="rpg-btn min-h-[44px]"
-        >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
-          <span>Codex</span>
-        </button>
-
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-[var(--rpg-muted)] px-1">
-            {saveState === 'saving' ? 'Saving...' : 'Saved'}
-          </span>
-
-          {confirmDelete ? (
-            <div className="flex items-center gap-1.5">
+      {/* Simple Block-Type Toolbar (keeps keyboard open on tap) */}
+      <div className="rpg-panel p-1.5 sticky top-[calc(3rem+env(safe-area-inset-top,0px)+0.25rem)] z-20">
+        <div className="grid grid-cols-4 gap-1.5">
+          {(
+            [
+              { kind: 'paragraph' as const, label: 'Text', Icon: AlignLeft },
+              { kind: 'bullet' as const, label: 'Bullet', Icon: List },
+              { kind: 'number' as const, label: 'Number', Icon: ListOrdered },
+              { kind: 'check' as const, label: 'Checklist', Icon: CheckSquare },
+            ] as const
+          ).map(({ kind, label, Icon }) => {
+            const active = activeKind === kind;
+            return (
               <button
+                key={kind}
                 type="button"
-                onClick={() => {
-                  deletingRef.current = true;
-                  if (timerRef.current !== null) {
-                    window.clearTimeout(timerRef.current);
-                    timerRef.current = null;
-                  }
-                  void onDelete();
-                }}
-                className="rpg-btn rpg-btn-danger min-h-[40px] px-3 text-xs"
-              >
-                Delete List
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(false)}
-                className="rpg-btn min-h-[40px] px-3 text-xs"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              aria-label="Delete list"
-              className="min-h-[44px] min-w-[44px] rpg-panel flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] cursor-pointer"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Checklist Panel */}
-      <div className="notebook-entry p-4 sm:p-5 space-y-4">
-        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--rpg-muted)]">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--rpg-gold-hi)]">
-            <CheckSquare className="w-3.5 h-3.5" />
-            <span>List</span>
-          </span>
-          <span className="font-mono-num">
-            {doneCount}/{items.length} checked · Updated{' '}
-            {formatShortDate(list.updatedAt.slice(0, 10))}
-          </span>
-        </div>
-
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => {
-            const next = e.target.value;
-            setTitle(next);
-            scheduleDebounced(next, items);
-          }}
-          placeholder="List title"
-          aria-label="List title"
-          maxLength={120}
-          autoFocus={!list.title && list.items.length === 0}
-          className="w-full bg-transparent border-b-2 border-[var(--rpg-border)] focus:border-[var(--rpg-gold)] pb-2 font-display text-lg sm:text-xl font-extrabold text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)] focus:outline-none"
-        />
-
-        {/* Quick-add Item Bar */}
-        <form onSubmit={handleAddItem} className="flex items-center gap-2">
-          <input
-            ref={newItemInputRef}
-            type="text"
-            value={newItemText}
-            onChange={(e) => setNewItemText(e.target.value)}
-            placeholder="Add an item..."
-            aria-label="Add a checklist item"
-            className="flex-1 min-w-0 min-h-[44px] bg-[var(--rpg-panel-inner)] border-2 border-[var(--rpg-border)] focus:border-[var(--rpg-gold)] px-3 text-base sm:text-sm text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)] focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={!newItemText.trim()}
-            className="rpg-btn rpg-btn-primary shrink-0"
-          >
-            <Plus className="w-4 h-4 shrink-0" />
-            <span>Add</span>
-          </button>
-        </form>
-
-        {/* Secondary List Actions (only when useful) */}
-        {(items.length > 1 || doneCount > 0) && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {items.length > 1 ? (
-              <button
-                type="button"
-                onClick={() => setReorderMode((v) => !v)}
-                aria-pressed={reorderMode}
-                className={`min-h-[38px] px-2.5 inline-flex items-center gap-1.5 text-xs font-semibold border-2 transition-colors cursor-pointer ${
-                  reorderMode
-                    ? 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)]'
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => applyBlockKind(kind)}
+                aria-pressed={active}
+                className={`min-h-[40px] px-1.5 flex items-center justify-center gap-1.5 text-xs font-display font-bold border-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? kind === 'check'
+                      ? 'bg-[var(--rpg-surface)] border-[var(--rpg-accent)] text-[var(--rpg-accent-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
+                      : 'bg-[var(--rpg-surface)] border-[var(--rpg-gold)] text-[var(--rpg-gold-hi)] shadow-[2px_2px_0_var(--rpg-ink)]'
                     : 'bg-[var(--rpg-panel-inner)] border-[var(--rpg-border)] text-[var(--rpg-muted)] hover:text-[var(--rpg-text)]'
                 }`}
               >
-                <ArrowUpDown className="w-3.5 h-3.5" />
-                <span>{reorderMode ? 'Done Reordering' : 'Reorder'}</span>
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{label}</span>
               </button>
-            ) : (
-              <span />
-            )}
+            );
+          })}
+        </div>
+      </div>
 
-            {doneCount > 0 && (
-              <button
-                type="button"
-                onClick={handleClearCompleted}
-                className="min-h-[38px] px-2.5 inline-flex items-center gap-1.5 text-xs font-semibold border border-[var(--rpg-border)] bg-[var(--rpg-panel-inner)] text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] cursor-pointer"
-              >
-                <span>Clear checked ({doneCount})</span>
-              </button>
-            )}
-          </div>
-        )}
+      {/* Note Writing Surface */}
+      <div className="notebook-entry p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--rpg-muted)]">
+          <span className="font-mono-num">
+            Updated {formatShortDate(note.updatedAt.slice(0, 10))}
+          </span>
+          {checkedCount > 0 && (
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleClearChecked}
+              className="text-[11px] font-semibold text-[var(--rpg-muted)] hover:text-[var(--rpg-text)] underline underline-offset-2 cursor-pointer"
+            >
+              Clear checked ({checkedCount})
+            </button>
+          )}
+        </div>
 
-        {/* Checklist Items */}
-        {items.length === 0 ? (
-          <div className="rpg-panel-inner p-4 text-center text-xs text-[var(--rpg-muted)]">
-            No items yet. Type above and tap Add to build your list.
-          </div>
-        ) : (
-          <ul className="space-y-2">
-            {items.map((item, idx) => (
-              <li
-                key={item.id}
-                className={`rpg-panel-inner px-2.5 py-1.5 flex items-start gap-2 transition-opacity ${
-                  item.completed ? 'opacity-75' : ''
+        <input
+          type="text"
+          value={title}
+          onChange={(e) => {
+            const next = e.target.value;
+            setTitle(next);
+            scheduleDebounced(next, blocks);
+          }}
+          placeholder="Title"
+          aria-label="Note title"
+          maxLength={140}
+          className="w-full bg-transparent border-b-2 border-[var(--rpg-border)] focus:border-[var(--rpg-gold)] pb-2 font-display text-lg sm:text-xl font-extrabold text-[var(--rpg-text)] placeholder:text-[var(--rpg-muted)] focus:outline-none"
+        />
+
+        {/* Mixed Content Blocks */}
+        <div className="space-y-1">
+          {blocks.map((block, index) => {
+            const isCheck = block.kind === 'check';
+            const isBullet = block.kind === 'bullet';
+            const isNumber = block.kind === 'number';
+            const numberLabel = isNumber ? getNumberedLabel(blocks, index) : 0;
+            const isFocused = activeBlockId === block.id;
+
+            return (
+              <div
+                key={block.id}
+                className={`flex items-start gap-2 rounded-sm transition-colors ${
+                  isCheck ? 'py-0.5' : ''
                 }`}
               >
-                <button
-                  type="button"
-                  onClick={() => handleToggleItem(item.id)}
-                  aria-label={item.completed ? 'Mark item incomplete' : 'Mark item complete'}
-                  className="min-h-[44px] min-w-[44px] -ml-1 flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <span
-                    className={`w-6 h-6 border-2 flex items-center justify-center transition-colors ${
-                      item.completed
-                        ? 'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e]'
-                        : 'bg-[var(--rpg-bg)] border-[var(--rpg-border-hi)] hover:border-[var(--rpg-gold)]'
-                    }`}
-                  >
-                    {item.completed && <Check className="w-4 h-4 stroke-[3]" />}
-                  </span>
-                </button>
-
-                <div className="flex-1 min-w-0 py-2.5">
-                  <AutoSizeTextarea
-                    value={item.text}
-                    onChange={(nextText) => handleEditItemText(item.id, nextText)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    placeholder="Item text..."
-                    ariaLabel="Checklist item text"
-                    className={`w-full bg-transparent text-base sm:text-sm leading-snug focus:outline-none resize-none ${
-                      item.completed
-                        ? 'line-through text-[var(--rpg-muted)]'
-                        : 'text-[var(--rpg-text)]'
-                    }`}
-                  />
-                </div>
-
-                <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
-                  {reorderMode && (
-                    <>
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveItem(idx, -1)}
-                        aria-label="Move item up"
-                        className="min-h-[40px] min-w-[36px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-gold-hi)] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <ArrowUp className="w-4 h-4" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === items.length - 1}
-                        onClick={() => handleMoveItem(idx, 1)}
-                        aria-label="Move item down"
-                        className="min-h-[40px] min-w-[36px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-gold-hi)] disabled:opacity-30 cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <ArrowDown className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-
+                {isCheck && (
                   <button
                     type="button"
-                    onClick={() => handleDeleteItem(item.id)}
-                    aria-label="Delete item"
-                    className="min-h-[40px] min-w-[36px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] cursor-pointer"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleToggleCheck(index)}
+                    aria-label={
+                      block.completed ? 'Mark item incomplete' : 'Mark item complete'
+                    }
+                    className="min-h-[40px] min-w-[38px] -ml-1 flex items-center justify-center shrink-0 cursor-pointer"
                   >
-                    <X className="w-4 h-4" />
+                    <span
+                      className={`w-5 h-5 border-2 flex items-center justify-center transition-colors ${
+                        block.completed
+                          ? 'bg-[var(--rpg-accent)] border-[var(--rpg-ink)] text-[#08120e]'
+                          : 'bg-[var(--rpg-bg)] border-[var(--rpg-border-hi)] hover:border-[var(--rpg-gold)]'
+                      }`}
+                    >
+                      {block.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                    </span>
                   </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
+                )}
+
+                {isBullet && (
+                  <span
+                    aria-hidden="true"
+                    className="w-6 pt-1.5 text-center font-bold text-base leading-relaxed text-[var(--rpg-gold-hi)] shrink-0 select-none"
+                  >
+                    •
+                  </span>
+                )}
+
+                {isNumber && (
+                  <span
+                    aria-hidden="true"
+                    className="w-6 pt-1.5 text-right pr-0.5 font-mono-num text-sm font-bold leading-relaxed text-[var(--rpg-accent-hi)] shrink-0 select-none"
+                  >
+                    {numberLabel}.
+                  </span>
+                )}
+
+                <textarea
+                  ref={(el) => {
+                    if (el) {
+                      blockTextareaRefs.current.set(block.id, el);
+                    } else {
+                      blockTextareaRefs.current.delete(block.id);
+                    }
+                  }}
+                  rows={1}
+                  value={block.text}
+                  onFocus={() => setActiveBlockId(block.id)}
+                  onChange={(e) => handleBlockChange(index, e.target.value)}
+                  onKeyDown={(e) => handleBlockKeyDown(index, e)}
+                  onPaste={(e) => handleBlockPaste(index, e)}
+                  placeholder={
+                    block.kind === 'check'
+                      ? 'To-do item'
+                      : block.kind === 'bullet' || block.kind === 'number'
+                      ? 'List item'
+                      : index === 0 && blocks.length === 1
+                      ? 'Start writing...'
+                      : ''
+                  }
+                  aria-label={
+                    block.kind === 'check'
+                      ? 'Checklist item'
+                      : block.kind === 'bullet'
+                      ? 'Bulleted item'
+                      : block.kind === 'number'
+                      ? 'Numbered item'
+                      : 'Note paragraph'
+                  }
+                  className={`flex-1 min-w-0 bg-transparent py-1.5 text-base leading-relaxed focus:outline-none resize-none overflow-hidden placeholder:text-[var(--rpg-muted)] ${
+                    isCheck && block.completed
+                      ? 'line-through text-[var(--rpg-muted)]'
+                      : 'text-[var(--rpg-text)]'
+                  }`}
+                />
+
+                {(isCheck || isBullet || isNumber) && isFocused && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => handleRemoveBlock(index)}
+                    aria-label="Remove item"
+                    className="min-h-[38px] min-w-[34px] flex items-center justify-center text-[var(--rpg-muted)] hover:text-[var(--rpg-danger)] shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Generous tap-to-write bottom space (Samsung Notes style) */}
+        <div
+          onClick={handleCanvasBottomTap}
+          className="min-h-[26dvh] cursor-text"
+          aria-hidden="true"
+        />
       </div>
     </div>
   );

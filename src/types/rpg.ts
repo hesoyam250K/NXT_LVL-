@@ -181,33 +181,24 @@ export interface CharacterProfile {
   createdAt: string;
 }
 
-export type CodexEntryType = 'note' | 'list';
+export type CodexBlockKind = 'paragraph' | 'bullet' | 'number' | 'check';
 
-export interface CodexListItem {
+export interface CodexBlock {
   id: string;
+  kind: CodexBlockKind;
   text: string;
-  completed: boolean;
+  completed?: boolean;
 }
 
 export interface CodexNote {
   id: string;
-  type: 'note';
   title: string;
-  content: string;
+  blocks: CodexBlock[];
   createdAt: string;
   updatedAt: string;
 }
 
-export interface CodexList {
-  id: string;
-  type: 'list';
-  title: string;
-  items: CodexListItem[];
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type CodexEntry = CodexNote | CodexList;
+export type CodexEntry = CodexNote;
 
 export interface AppBackupPayload {
   version: number;
@@ -218,7 +209,7 @@ export interface AppBackupPayload {
   habitLogs: HabitLog[];
   goals: Goal[];
   activityLogs: ActivityLog[];
-  codexEntries?: CodexEntry[];
+  codexEntries?: CodexNote[];
 }
 
 export interface RankTier {
