@@ -13,6 +13,7 @@ Instead of using a traditional, boring task manager, NXT LVL turns your daily ro
 ## ✨ Features
 
 - **Quests & Daily Tasks:** Organise main quests, side quests, and daily habits with difficulty levels and XP rewards.
+- **Codex (Notes & Lists):** A simple, non-gamified personal notebook accessed inside Quests where you can create and manage notes, build checkable lists, organise ideas and reminders, and access everything offline with zero XP or monsters attached.
 - **Habit Tracking:** Build consistent daily routines with streak counters and completion logs.
 - **Goals & Milestones:** Set and track short-term and long-term personal milestones.
 - **Monster Codex & Slayer Mastery:** Complete activities to encounter and defeat 30 unique fantasy creatures across 5 tiers (Tier I to V), leveling up your Slayer Rank through repeated victories.

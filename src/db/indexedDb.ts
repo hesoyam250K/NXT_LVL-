@@ -2,6 +2,7 @@ import {
   ActivityLog,
   AppBackupPayload,
   CharacterProfile,
+  CodexEntry,
   Goal,
   Habit,
   HabitLog,
@@ -19,7 +20,7 @@ import {
 } from '../utils/bestiaryData';
 
 const DB_NAME = 'nxtlvl_rpg_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 const STORES = {
   PROFILE: 'profile',
@@ -28,6 +29,7 @@ const STORES = {
   HABIT_LOGS: 'habitLogs',
   GOALS: 'goals',
   ACTIVITY_LOGS: 'activityLogs',
+  CODEX_ENTRIES: 'codexEntries',
 } as const;
 
 export function createDefaultProfile(): CharacterProfile {
@@ -99,6 +101,9 @@ function openDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(STORES.ACTIVITY_LOGS)) {
         db.createObjectStore(STORES.ACTIVITY_LOGS, { keyPath: 'date' });
       }
+      if (!db.objectStoreNames.contains(STORES.CODEX_ENTRIES)) {
+        db.createObjectStore(STORES.CODEX_ENTRIES, { keyPath: 'id' });
+      }
     };
 
     request.onsuccess = () => {
@@ -168,6 +173,7 @@ export interface LoadedRpgState {
   habitLogs: HabitLog[];
   goals: Goal[];
   activityLogs: ActivityLog[];
+  codexEntries: CodexEntry[];
 }
 
 function normalizeProfile(raw: CharacterProfile): CharacterProfile {
@@ -192,6 +198,48 @@ function normalizeProfile(raw: CharacterProfile): CharacterProfile {
   };
 }
 
+function normalizeCodexEntry(raw: unknown): CodexEntry | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || !obj.id) return null;
+  const now = new Date().toISOString();
+  const createdAt = typeof obj.createdAt === 'string' ? obj.createdAt : now;
+  const updatedAt = typeof obj.updatedAt === 'string' ? obj.updatedAt : createdAt;
+  const title = typeof obj.title === 'string' ? obj.title : '';
+
+  if (obj.type === 'note') {
+    return {
+      id: obj.id,
+      type: 'note',
+      title,
+      content: typeof obj.content === 'string' ? obj.content : '',
+      createdAt,
+      updatedAt,
+    };
+  }
+
+  if (obj.type === 'list') {
+    const rawItems = Array.isArray(obj.items) ? obj.items : [];
+    const items = rawItems
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => ({
+        id: typeof item.id === 'string' && item.id ? item.id : `item_${idx}_${Date.now()}`,
+        text: typeof item.text === 'string' ? item.text : '',
+        completed: Boolean(item.completed),
+      }));
+    return {
+      id: obj.id,
+      type: 'list',
+      title,
+      items,
+      createdAt,
+      updatedAt,
+    };
+  }
+
+  return null;
+}
+
 export async function loadAllData(): Promise<LoadedRpgState> {
   const db = await openDatabase();
   const tx = db.transaction(
@@ -202,18 +250,21 @@ export async function loadAllData(): Promise<LoadedRpgState> {
       STORES.HABIT_LOGS,
       STORES.GOALS,
       STORES.ACTIVITY_LOGS,
+      STORES.CODEX_ENTRIES,
     ],
     'readonly'
   );
 
-  const [profiles, missions, habits, habitLogs, goals, activityLogs] = await Promise.all([
-    reqToPromise<CharacterProfile[]>(tx.objectStore(STORES.PROFILE).getAll()),
-    reqToPromise<Mission[]>(tx.objectStore(STORES.MISSIONS).getAll()),
-    reqToPromise<Habit[]>(tx.objectStore(STORES.HABITS).getAll()),
-    reqToPromise<HabitLog[]>(tx.objectStore(STORES.HABIT_LOGS).getAll()),
-    reqToPromise<Goal[]>(tx.objectStore(STORES.GOALS).getAll()),
-    reqToPromise<ActivityLog[]>(tx.objectStore(STORES.ACTIVITY_LOGS).getAll()),
-  ]);
+  const [profiles, missions, habits, habitLogs, goals, activityLogs, rawCodex] =
+    await Promise.all([
+      reqToPromise<CharacterProfile[]>(tx.objectStore(STORES.PROFILE).getAll()),
+      reqToPromise<Mission[]>(tx.objectStore(STORES.MISSIONS).getAll()),
+      reqToPromise<Habit[]>(tx.objectStore(STORES.HABITS).getAll()),
+      reqToPromise<HabitLog[]>(tx.objectStore(STORES.HABIT_LOGS).getAll()),
+      reqToPromise<Goal[]>(tx.objectStore(STORES.GOALS).getAll()),
+      reqToPromise<ActivityLog[]>(tx.objectStore(STORES.ACTIVITY_LOGS).getAll()),
+      reqToPromise<unknown[]>(tx.objectStore(STORES.CODEX_ENTRIES).getAll()),
+    ]);
 
   await txDone(tx);
 
@@ -282,6 +333,11 @@ export async function loadAllData(): Promise<LoadedRpgState> {
     }
   }
 
+  const codexEntries = (rawCodex || [])
+    .map(normalizeCodexEntry)
+    .filter((entry): entry is CodexEntry => entry !== null)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
   return {
     profile,
     missions: finalMissions.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
@@ -289,6 +345,7 @@ export async function loadAllData(): Promise<LoadedRpgState> {
     habitLogs,
     goals: finalGoals.sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     activityLogs,
+    codexEntries,
   };
 }
 
@@ -378,10 +435,24 @@ export async function upsertActivityLog(log: ActivityLog): Promise<void> {
   await writeTxDone(tx);
 }
 
+export async function upsertCodexEntry(entry: CodexEntry): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.CODEX_ENTRIES, 'readwrite');
+  tx.objectStore(STORES.CODEX_ENTRIES).put(entry);
+  await writeTxDone(tx);
+}
+
+export async function deleteCodexEntryRecord(entryId: string): Promise<void> {
+  const db = await openDatabase();
+  const tx = db.transaction(STORES.CODEX_ENTRIES, 'readwrite');
+  tx.objectStore(STORES.CODEX_ENTRIES).delete(entryId);
+  await writeTxDone(tx);
+}
+
 export async function exportBackupPayload(): Promise<AppBackupPayload> {
   const state = await loadAllData();
   return {
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     ...state,
   };
@@ -398,6 +469,7 @@ export function validateBackupPayload(raw: unknown): raw is AppBackupPayload {
   if (!Array.isArray(obj.habits)) return false;
   if (!Array.isArray(obj.habitLogs)) return false;
   if (!Array.isArray(obj.activityLogs)) return false;
+  if (obj.codexEntries !== undefined && !Array.isArray(obj.codexEntries)) return false;
   return true;
 }
 
@@ -411,6 +483,7 @@ export async function importBackupPayload(payload: AppBackupPayload): Promise<Lo
       STORES.HABIT_LOGS,
       STORES.GOALS,
       STORES.ACTIVITY_LOGS,
+      STORES.CODEX_ENTRIES,
     ],
     'readwrite'
   );
@@ -421,6 +494,7 @@ export async function importBackupPayload(payload: AppBackupPayload): Promise<Lo
   tx.objectStore(STORES.HABIT_LOGS).clear();
   tx.objectStore(STORES.GOALS).clear();
   tx.objectStore(STORES.ACTIVITY_LOGS).clear();
+  tx.objectStore(STORES.CODEX_ENTRIES).clear();
 
   tx.objectStore(STORES.PROFILE).put(normalizeProfile(payload.profile));
   for (const m of payload.missions) tx.objectStore(STORES.MISSIONS).put(m);
@@ -428,13 +502,17 @@ export async function importBackupPayload(payload: AppBackupPayload): Promise<Lo
   for (const l of payload.habitLogs) tx.objectStore(STORES.HABIT_LOGS).put(l);
   for (const g of payload.goals || []) tx.objectStore(STORES.GOALS).put(g);
   for (const a of payload.activityLogs) tx.objectStore(STORES.ACTIVITY_LOGS).put(a);
+  for (const rawEntry of payload.codexEntries || []) {
+    const normalized = normalizeCodexEntry(rawEntry);
+    if (normalized) tx.objectStore(STORES.CODEX_ENTRIES).put(normalized);
+  }
 
   await writeTxDone(tx);
   return loadAllData();
 }
 
 export async function resetSectionStore(
-  section: 'missions' | 'habits' | 'goals' | 'stats'
+  section: 'missions' | 'habits' | 'goals' | 'stats' | 'codex'
 ): Promise<LoadedRpgState> {
   const db = await openDatabase();
 
@@ -455,6 +533,10 @@ export async function resetSectionStore(
     const tx = db.transaction(STORES.ACTIVITY_LOGS, 'readwrite');
     tx.objectStore(STORES.ACTIVITY_LOGS).clear();
     await writeTxDone(tx);
+  } else if (section === 'codex') {
+    const tx = db.transaction(STORES.CODEX_ENTRIES, 'readwrite');
+    tx.objectStore(STORES.CODEX_ENTRIES).clear();
+    await writeTxDone(tx);
   }
 
   return loadAllData();
@@ -470,6 +552,7 @@ export async function resetAllDatabaseData(): Promise<LoadedRpgState> {
       STORES.HABIT_LOGS,
       STORES.GOALS,
       STORES.ACTIVITY_LOGS,
+      STORES.CODEX_ENTRIES,
     ],
     'readwrite'
   );
@@ -480,6 +563,7 @@ export async function resetAllDatabaseData(): Promise<LoadedRpgState> {
   tx.objectStore(STORES.HABIT_LOGS).clear();
   tx.objectStore(STORES.GOALS).clear();
   tx.objectStore(STORES.ACTIVITY_LOGS).clear();
+  tx.objectStore(STORES.CODEX_ENTRIES).clear();
 
   const freshProfile = createDefaultProfile();
   tx.objectStore(STORES.PROFILE).put(freshProfile);

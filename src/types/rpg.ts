@@ -1,5 +1,5 @@
 export type NavTab = 'home' | 'quests' | 'habits' | 'goals' | 'character';
-export type AppSection = NavTab | 'stats' | 'calendar' | 'bestiary';
+export type AppSection = NavTab | 'stats' | 'calendar' | 'bestiary' | 'codex';
 
 export type Gender = 'male' | 'female';
 export type FemaleArchetypeId =
@@ -181,6 +181,34 @@ export interface CharacterProfile {
   createdAt: string;
 }
 
+export type CodexEntryType = 'note' | 'list';
+
+export interface CodexListItem {
+  id: string;
+  text: string;
+  completed: boolean;
+}
+
+export interface CodexNote {
+  id: string;
+  type: 'note';
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CodexList {
+  id: string;
+  type: 'list';
+  title: string;
+  items: CodexListItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type CodexEntry = CodexNote | CodexList;
+
 export interface AppBackupPayload {
   version: number;
   exportedAt: string;
@@ -190,6 +218,7 @@ export interface AppBackupPayload {
   habitLogs: HabitLog[];
   goals: Goal[];
   activityLogs: ActivityLog[];
+  codexEntries?: CodexEntry[];
 }
 
 export interface RankTier {

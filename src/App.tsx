@@ -17,6 +17,7 @@ import {
   ArchetypeId,
   AttributeKey,
   CharacterProfile,
+  CodexEntry,
   Gender,
   Goal,
   GoalStatus,
@@ -41,6 +42,7 @@ import {
 import { CardGeneratorModal } from './components/CardGeneratorModal';
 import {
   createDefaultProfile,
+  deleteCodexEntryRecord,
   deleteGoalRecord,
   deleteHabitAndLogs,
   deleteHabitLogRecord,
@@ -53,6 +55,7 @@ import {
   resetSectionStore,
   saveProfile,
   upsertActivityLog,
+  upsertCodexEntry,
   upsertGoal,
   upsertHabit,
   upsertMission,
@@ -102,6 +105,7 @@ import { GoalsView } from './views/GoalsView';
 import { CalendarView } from './views/CalendarView';
 import { CharacterView } from './views/CharacterView';
 import { BestiaryView } from './views/BestiaryView';
+import { CodexView } from './views/CodexView';
 import { StatsView } from './views/StatsView';
 import { SettingsView } from './views/SettingsView';
 
@@ -141,6 +145,7 @@ export default function App() {
   const [habitLogs, setHabitLogs] = useState<HabitLog[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [activityLogs, setActivityLogs] = useState<ActivityLog[]>([]);
+  const [codexEntries, setCodexEntries] = useState<CodexEntry[]>([]);
 
   // Modals & Notifications
   const [missionModalOpen, setMissionModalOpen] = useState(false);
@@ -285,6 +290,7 @@ export default function App() {
         setHabitLogs(data.habitLogs);
         setGoals(data.goals);
         setActivityLogs(data.activityLogs);
+        setCodexEntries(data.codexEntries);
         setLoading(false);
       })
       .catch(() => {
@@ -468,7 +474,7 @@ export default function App() {
         lastDx: 0,
       };
     },
-    [anyModalOpen]
+    [anyModalOpen, isPrimarySwipeable]
   );
 
   const handleTouchMove = useCallback(
@@ -1628,6 +1634,47 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const handleSaveCodexEntry = useCallback(async (entry: CodexEntry) => {
+    setCodexEntries((prev) => {
+      const exists = prev.some((e) => e.id === entry.id);
+      const next = exists
+        ? prev.map((e) => (e.id === entry.id ? entry : e))
+        : [entry, ...prev];
+      return next.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    });
+    await upsertCodexEntry(entry);
+  }, []);
+
+  const handleDeleteCodexEntry = useCallback(
+    async (entryId: string, options?: { silent?: boolean }) => {
+      const deleted = codexEntries.find((e) => e.id === entryId);
+      if (!options?.silent) {
+        sound('delete');
+      }
+      setCodexEntries((prev) => prev.filter((e) => e.id !== entryId));
+      await deleteCodexEntryRecord(entryId);
+
+      if (deleted && !options?.silent) {
+        setXpToast({
+          id: `codex_del_${entryId}_${Date.now()}`,
+          type: 'info',
+          message: deleted.type === 'note' ? 'Note deleted' : 'List deleted',
+          undoLabel: 'Undo',
+          onUndo: () => {
+            sound('click');
+            setCodexEntries((prev) =>
+              [deleted, ...prev.filter((e) => e.id !== deleted.id)].sort((a, b) =>
+                b.updatedAt.localeCompare(a.updatedAt)
+              )
+            );
+            void upsertCodexEntry(deleted);
+          },
+        });
+      }
+    },
+    [codexEntries, sound]
+  );
+
   const handleConfirmImportPayload = async (payload: AppBackupPayload) => {
     const loaded = await importBackupPayload(payload);
     setProfile(loaded.profile);
@@ -1636,16 +1683,20 @@ export default function App() {
     setHabitLogs(loaded.habitLogs);
     setGoals(loaded.goals);
     setActivityLogs(loaded.activityLogs);
+    setCodexEntries(loaded.codexEntries);
     playSound('complete', loaded.profile.settings.soundEnabled, loaded.profile.settings.soundVolume);
   };
 
-  const handleResetSection = async (section: 'missions' | 'habits' | 'goals' | 'stats') => {
+  const handleResetSection = async (
+    section: 'missions' | 'habits' | 'goals' | 'stats' | 'codex'
+  ) => {
     const loaded = await resetSectionStore(section);
     setMissions(loaded.missions);
     setHabits(loaded.habits);
     setHabitLogs(loaded.habitLogs);
     setGoals(loaded.goals);
     setActivityLogs(loaded.activityLogs);
+    setCodexEntries(loaded.codexEntries);
   };
 
   const handleResetAll = async () => {
@@ -1656,6 +1707,7 @@ export default function App() {
     setHabitLogs(fresh.habitLogs);
     setGoals(fresh.goals);
     setActivityLogs(fresh.activityLogs);
+    setCodexEntries(fresh.codexEntries);
     setActiveSection('home');
     setLastNavTab('home');
   };
@@ -1698,6 +1750,7 @@ export default function App() {
             {NAV_ITEMS.map(({ id, label }) => {
               const active =
                 activeSection === id ||
+                (activeSection === 'codex' && id === 'quests') ||
                 ((activeSection === 'stats' || activeSection === 'bestiary') &&
                   id === 'character');
               return (
@@ -1828,6 +1881,11 @@ export default function App() {
             missions={missions}
             goals={goals}
             recentlyDefeatedIds={recentlyDefeatedIds}
+            codexCount={codexEntries.length}
+            onOpenCodex={() => {
+              sound('click');
+              navigateToSection('codex');
+            }}
             onNewMission={(cat) => {
               setEditingMission(null);
               setDefaultMissionCategory(cat || 'daily');
@@ -1844,6 +1902,22 @@ export default function App() {
             onUndoMission={(id) => void handleUndoMission(id)}
             onTogglePriority={(id) => void handleTogglePriority(id)}
             onToggleSubMission={(mid, sid) => void handleToggleSubMission(mid, sid)}
+          />
+        )}
+
+        {activeSection === 'codex' && (
+          <CodexView
+            entries={codexEntries}
+            activeQuestsCount={missions.filter((m) => m.status === 'active').length}
+            onSelectQuests={() => {
+              sound('click');
+              navigateToSection('quests');
+            }}
+            onSaveEntry={handleSaveCodexEntry}
+            onDeleteEntry={handleDeleteCodexEntry}
+            onNotify={(message) =>
+              setXpToast({ id: `codex_info_${Date.now()}`, type: 'info', message })
+            }
           />
         )}
 
@@ -1962,6 +2036,7 @@ export default function App() {
           {NAV_ITEMS.map(({ id, label, Icon }) => {
             const active =
               activeSection === id ||
+              (activeSection === 'codex' && id === 'quests') ||
               ((activeSection === 'stats' || activeSection === 'bestiary') &&
                 id === 'character');
             return (

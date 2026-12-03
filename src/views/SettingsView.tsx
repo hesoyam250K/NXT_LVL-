@@ -28,7 +28,7 @@ interface SettingsViewProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onExportJson: () => Promise<void>;
   onConfirmImportPayload: (payload: AppBackupPayload) => Promise<void>;
-  onResetSection: (section: 'missions' | 'habits' | 'goals' | 'stats') => Promise<void>;
+  onResetSection: (section: 'missions' | 'habits' | 'goals' | 'stats' | 'codex') => Promise<void>;
   onResetAll: () => Promise<void>;
 }
 
@@ -47,7 +47,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [pendingImport, setPendingImport] = useState<AppBackupPayload | null>(null);
   const [showResetSection, setShowResetSection] = useState(false);
   const [pendingReset, setPendingReset] = useState<
-    'missions' | 'habits' | 'goals' | 'stats' | 'all' | null
+    'missions' | 'habits' | 'goals' | 'stats' | 'codex' | 'all' | null
   >(null);
   const [resetInput, setResetInput] = useState('');
   const {
@@ -375,7 +375,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <p className="text-xs text-[var(--rpg-muted)]">
                 Character: <strong className="text-[var(--rpg-text)]">{pendingImport.profile.name}</strong> ·{' '}
                 {pendingImport.missions.length} quests · {pendingImport.habits.length} habits ·{' '}
-                {(pendingImport.goals || []).length} goals. This replaces current data.
+                {(pendingImport.goals || []).length} goals · {(pendingImport.codexEntries || []).length} codex. This replaces current data.
               </p>
               <div className="flex gap-2">
                 <button
@@ -432,6 +432,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     { id: 'habits', label: 'Clear Habits' },
                     { id: 'goals', label: 'Clear Goals' },
                     { id: 'stats', label: 'Clear History' },
+                    { id: 'codex', label: 'Clear Codex' },
                   ] as const
                 ).map((item) => (
                   <button
@@ -483,7 +484,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   <div className="flex items-start gap-2 text-xs text-[var(--rpg-text)]">
                     <AlertTriangle className="w-4 h-4 shrink-0 text-[var(--rpg-danger)] mt-0.5" />
                     <span>
-                      Erase everything (character, XP, quests, habits, goals, history). Type{' '}
+                      Erase everything (character, XP, quests, habits, goals, codex, history). Type{' '}
                       <strong className="font-mono-num">RESET</strong> to confirm.
                     </span>
                   </div>

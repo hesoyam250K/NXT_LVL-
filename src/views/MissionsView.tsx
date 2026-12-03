@@ -27,11 +27,14 @@ import {
 import { CreatureSprite } from '../components/CreatureSprite';
 import { PixelIcon } from '../components/PixelSprites';
 import { HandUnderline } from '../components/ComicAccents';
+import { QuestsHubTabs } from '../components/QuestsHubTabs';
 
 interface MissionsViewProps {
   missions: Mission[];
   goals: Goal[];
   recentlyDefeatedIds?: Record<string, boolean>;
+  codexCount?: number;
+  onOpenCodex?: () => void;
   onNewMission: (defaultCategory?: MissionCategory) => void;
   onEditMission: (mission: Mission) => void;
   onDeleteMission: (missionId: string) => void;
@@ -40,13 +43,15 @@ interface MissionsViewProps {
   onToggleMission: (missionId: string) => void;
   onUndoMission: (missionId: string) => void;
   onTogglePriority: (missionId: string) => void;
-  onToggleSubMission: (missionId: string, subId: string) => void;
+  onToggleSubMission: (mid: string, subId: string) => void;
 }
 
 export const MissionsView: React.FC<MissionsViewProps> = ({
   missions,
   goals,
   recentlyDefeatedIds,
+  codexCount = 0,
+  onOpenCodex,
   onNewMission,
   onEditMission,
   onDeleteMission,
@@ -83,6 +88,15 @@ export const MissionsView: React.FC<MissionsViewProps> = ({
 
   return (
     <div className="space-y-4">
+      {onOpenCodex && (
+        <QuestsHubTabs
+          activeTab="quests"
+          questsCount={activeCount}
+          codexCount={codexCount}
+          onSelectQuests={() => {}}
+          onSelectCodex={onOpenCodex}
+        />
+      )}
       <div className="flex items-center justify-between gap-2 sm:gap-3">
         <div className="min-w-0">
           <h2 className="font-display text-xl font-extrabold text-[var(--rpg-text)]">
